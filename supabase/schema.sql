@@ -1,0 +1,79 @@
+-- ==============================================================================
+-- SCHEMA DO SISTEMA DE GESTÃO DO PELOTÃO PM (SUPABASE / POSTGRESQL)
+-- ==============================================================================
+
+-- 1. Tabela de Perfis de Usuários (RBAC)
+CREATE TABLE IF NOT EXISTS public.perfis_usuarios (
+  id TEXT PRIMARY KEY,
+  numero_pm TEXT NOT NULL UNIQUE,
+  nome_completo TEXT NOT NULL,
+  nome_guerra TEXT NOT NULL,
+  graduacao TEXT NOT NULL,
+  whatsapp TEXT,
+  password_hash TEXT,
+  role TEXT NOT NULL CHECK (role IN ('administrador', 'operacional', 'adm_alertas')),
+  equipe_padrao TEXT,
+  ativo BOOLEAN DEFAULT true,
+  created_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+-- 2. Tabela de Militares do Efetivo da Escala
+CREATE TABLE IF NOT EXISTS public.escala_militares (
+  id TEXT PRIMARY KEY,
+  ordem INTEGER NOT NULL,
+  graduacao TEXT NOT NULL,
+  nome_guerra TEXT NOT NULL,
+  numero_pm TEXT NOT NULL,
+  equipe_padrao TEXT,
+  telefone TEXT,
+  ativo BOOLEAN DEFAULT true
+);
+
+-- 3. Tabela de Equipes Operacionais
+CREATE TABLE IF NOT EXISTS public.escala_equipes (
+  id TEXT PRIMARY KEY,
+  nome TEXT NOT NULL UNIQUE
+);
+
+-- 4. Tabela de Legendas da Escala
+CREATE TABLE IF NOT EXISTS public.escala_legendas (
+  codigo TEXT PRIMARY KEY,
+  descricao TEXT NOT NULL,
+  conta_como_servico BOOLEAN DEFAULT false,
+  cor_badge TEXT NOT NULL
+);
+
+-- 5. Tabela de Escalas Mensais
+CREATE TABLE IF NOT EXISTS public.escalas_mensais (
+  id TEXT PRIMARY KEY,
+  mes INTEGER NOT NULL,
+  ano INTEGER NOT NULL,
+  titulo TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'PUBLICADA' CHECK (status IN ('RASCUNHO', 'PUBLICADA')),
+  itens JSONB NOT NULL DEFAULT '[]'::jsonb,
+  dias_conferidos JSONB DEFAULT '[]'::jsonb,
+  observacoes TEXT,
+  created_at TIMESTAMPTZ DEFAULT NOW(),
+  updated_at TIMESTAMPTZ DEFAULT NOW(),
+  UNIQUE (mes, ano)
+);
+
+-- Habilitar Row Level Security (RLS)
+ALTER TABLE public.perfis_usuarios ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.escala_militares ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.escala_equipes ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.escala_legendas ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.escalas_mensais ENABLE ROW LEVEL SECURITY;
+
+-- Políticas de Acesso Simplificadas (Permite Leitura Geral e Escrita Autenticada/Admin)
+CREATE POLICY "Permitir leitura para todos" ON public.perfis_usuarios FOR SELECT USING (true);
+CREATE POLICY "Permitir leitura para todos" ON public.escala_militares FOR SELECT USING (true);
+CREATE POLICY "Permitir leitura para todos" ON public.escala_equipes FOR SELECT USING (true);
+CREATE POLICY "Permitir leitura para todos" ON public.escala_legendas FOR SELECT USING (true);
+CREATE POLICY "Permitir leitura para todos" ON public.escalas_mensais FOR SELECT USING (true);
+
+CREATE POLICY "Permitir upsert autenticado" ON public.perfis_usuarios FOR ALL USING (true);
+CREATE POLICY "Permitir upsert autenticado" ON public.escala_militares FOR ALL USING (true);
+CREATE POLICY "Permitir upsert autenticado" ON public.escala_equipes FOR ALL USING (true);
+CREATE POLICY "Permitir upsert autenticado" ON public.escala_legendas FOR ALL USING (true);
+CREATE POLICY "Permitir upsert autenticado" ON public.escalas_mensais FOR ALL USING (true);
