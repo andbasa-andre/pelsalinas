@@ -1,4 +1,4 @@
-import { EscalaMilitar, ScheduleLegend, UserProfile, MonthlySchedule, ScheduleItem } from './types';
+import { EscalaMilitar, ScheduleLegend, UserProfile, MonthlySchedule, ScheduleItem, OperationNature } from './types';
 
 export const TEAM_ABBREVIATION_MAP: Record<string, string> = {
   'SOF ALFA 1': 'SA1',
@@ -184,3 +184,26 @@ export function generateInitialSchedule(mes: number = 9, ano: number = 2026): Mo
     created_at: new Date().toISOString()
   };
 }
+
+
+export const INITIAL_OPERATION_NATURES: OperationNature[] = [
+  { id: 'nat-Y15010', codigo: 'Y15010', descricao: 'AÇÃO / OPERAÇÃO EM ZONA RURAL', ativo: true },
+  { id: 'nat-Y15001', codigo: 'Y15001', descricao: 'PATRULHA ESCOLAR / PATRULHA DE PREVENÇÃO ÀS DROGAS', ativo: true },
+  { id: 'nat-Y07012', codigo: 'Y07012', descricao: 'OPERAÇÃO DE PREVENÇÃO A VIOLÊNCIA DOMÉSTICA', ativo: true },
+  { id: 'nat-Y07001', codigo: 'Y07001', descricao: 'BATIDA POLICIAL', ativo: true },
+  { id: 'nat-Y07002', codigo: 'Y07002', descricao: 'OPERAÇÃO PRESENÇA', ativo: true },
+  { id: 'nat-Y07003', codigo: 'Y07003', descricao: 'OPERAÇÃO DE INCURSÃO EM ZONA QUENTE DE CRIMINALIDADE', ativo: true },
+  { id: 'nat-Y04009', codigo: 'Y04009', descricao: 'OPERAÇÃO TRÂNSITO SEGURO', ativo: true },
+  { id: 'nat-Y10001', codigo: 'Y10001', descricao: 'CUMPRIMENTO DE BUSCA E APREENSÃO DE OBJETOS, PESSOAS E/OU ANIMAIS', ativo: true },
+  { id: 'nat-A21007', codigo: 'A21007', descricao: 'VISITAS COMUNITARIAS', ativo: true },
+  { id: 'nat-A19000', codigo: 'A19000', descricao: 'REUNIÃO COMUNITÁRIA OU COM ENTIDADES DIVERSAS', ativo: true },
+  { id: 'nat-A19001', codigo: 'A19001', descricao: 'REUNIÃO COM CONSEP', ativo: true },
+  { id: 'nat-A19004', codigo: 'A19004', descricao: 'REUNIÃO COM ASSOCIAÇÃO DE MORADORES', ativo: true },
+  { id: 'nat-A19099', codigo: 'A19099', descricao: 'REUNIÃO COM OUTROS TIPOS DE ENTIDADES', ativo: true },
+  { id: 'nat-A19006', codigo: 'A19006', descricao: 'REUNIÃO COM OS CADASTRADOS NA REDE DE VIZINHOS PROTEGIDOS', ativo: true },
+  { id: 'nat-A19007', codigo: 'A19007', descricao: 'REUNIÃO COM OS CADASTRADOS NA REDE DE COMERCIANTES PROTEGIDOS', ativo: true },
+  { id: 'nat-A19008', codigo: 'A19008', descricao: 'REUNIÃO COM OS CADASTRADOS NA REDE DE BANCOS PROTEGIDOS', ativo: true },
+  { id: 'nat-A19009', codigo: 'A19009', descricao: 'REUNIÃO COM OS CADASTRADOS NA REDE PROPRIEDADES RURAIS PROTEGIDAS', ativo: true },
+  { id: 'nat-A19010', codigo: 'A19010', descricao: 'REUNIÃO COM OS CADASTRADOS NA REDE DE INDÚSTRIAS PROTEGIDAS', ativo: true },
+  { id: 'nat-A19011', codigo: 'A19011', descricao: 'REUNIÃO COM OUTRAS REDES DE PROTEÇÃO', ativo: true },
+];

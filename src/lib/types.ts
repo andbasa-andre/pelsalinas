@@ -90,3 +90,51 @@ export interface OfficerDailyDutySummary {
     legenda_codigo: string;
   }[];
 }
+
+
+// ==========================================
+// MÓDULO DE CONTROLE DE OPERAÇÕES POLICIAIS
+// ==========================================
+
+export interface OperationNature {
+  id: string;
+  codigo: string;
+  descricao: string;
+  ativo: boolean;
+  created_at?: string;
+}
+
+export interface OperationGroup {
+  id: string;
+  nome: string;
+  descricao?: string;
+  cor?: string;
+  natureza_codigos: string[];
+  ativo: boolean;
+  created_at: string;
+}
+
+export interface OperationGroupTeamGoal {
+  id: string;
+  grupo_id: string;
+  equipe: string;
+  mes: number;
+  ano: number;
+  meta_quantidade: number;
+  updated_at?: string;
+}
+
+export interface OperationRecord {
+  id: string;
+  data: string; // YYYY-MM-DD
+  mes: number;
+  ano: number;
+  equipe: string;
+  natureza_codigo: string;
+  grupo_id?: string;
+  quantidade: number;
+  numero_reds?: string;
+  observacoes?: string;
+  registrado_por?: string;
+  created_at: string;
+}

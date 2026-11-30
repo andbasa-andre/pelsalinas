@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useMemo, useRef } from 'react';
+import Link from 'next/link';
 import { storage } from '@/lib/storage';
 import { DEFAULT_TEAMS } from '@/lib/mock-data';
 import { MonthlySchedule, ScheduleLegend, EscalaMilitar, UserProfile, ScheduleItem } from '@/lib/types';
@@ -33,7 +34,8 @@ import {
   Moon,
   Compass,
   ArrowUpDown,
-  UserPlus
+  UserPlus,
+  Target
 } from 'lucide-react';
 
 interface EditingShiftData {
@@ -761,6 +763,21 @@ export default function EscalaPage() {
                 11ª RPM - 2ª Cia PM Ind
               </p>
             </div>
+          </div>
+
+          {/* Seletor de Módulo (Escala <-> Operações) */}
+          <div className="flex items-center bg-slate-100 dark:bg-slate-800/90 p-1 rounded-full border border-slate-200 dark:border-slate-700">
+            <span className="inline-flex items-center space-x-1.5 px-3.5 py-1 rounded-full text-xs font-bold bg-emerald-600 text-white shadow-sm">
+              <Calendar className="w-3.5 h-3.5" />
+              <span>Escala Mensal</span>
+            </span>
+            <Link
+              href="/operacoes"
+              className="inline-flex items-center space-x-1.5 px-3.5 py-1 rounded-full text-xs font-semibold text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white transition-colors"
+            >
+              <Target className="w-3.5 h-3.5" />
+              <span>Operações Policiais</span>
+            </Link>
           </div>
 
           {/* Lado Direito: Minha Missão, Perfil e Dark Mode */}

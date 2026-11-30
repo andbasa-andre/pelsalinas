@@ -1,0 +1,1880 @@
+'use client';
+
+import React, { useState, useEffect, useMemo } from 'react';
+import Link from 'next/link';
+import {
+  Shield,
+  Calendar,
+  Plus,
+  Search,
+  Pencil,
+  Trash2,
+  X,
+  CheckCircle2,
+  Layers,
+  Tag,
+  Target,
+  ClipboardList,
+  BarChart3,
+  Sun,
+  Moon,
+  Copy,
+  Link2,
+  AlertCircle,
+  Check,
+  Users,
+} from 'lucide-react';
+import { storage } from '@/lib/storage';
+import { operationsStorage } from '@/lib/operations-storage';
+import {
+  UserProfile,
+  OperationNature,
+  OperationGroup,
+  OperationGroupTeamGoal,
+  OperationRecord,
+} from '@/lib/types';
+
+type ActiveTab = 'painel' | 'grupos' | 'naturezas' | 'lancamentos';
+
+const GROUP_COLORS: { key: string; label: string; badge: string; bar: string; border: string }[] = [
+  {
+    key: 'emerald',
+    label: 'Verde Esmeralda',
+    badge: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/70 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800',
+    bar: 'bg-emerald-500',
+    border: 'border-l-emerald-500',
+  },
+  {
+    key: 'sky',
+    label: 'Azul Operacional',
+    badge: 'bg-sky-100 text-sky-800 dark:bg-sky-950/70 dark:text-sky-300 border-sky-200 dark:border-sky-800',
+    bar: 'bg-sky-500',
+    border: 'border-l-sky-500',
+  },
+  {
+    key: 'amber',
+    label: 'Âmbar / Preventivo',
+    badge: 'bg-amber-100 text-amber-800 dark:bg-amber-950/70 dark:text-amber-300 border-amber-200 dark:border-amber-800',
+    bar: 'bg-amber-500',
+    border: 'border-l-amber-500',
+  },
+  {
+    key: 'indigo',
+    label: 'Índigo / Noturno',
+    badge: 'bg-indigo-100 text-indigo-800 dark:bg-indigo-950/70 dark:text-indigo-300 border-indigo-200 dark:border-indigo-800',
+    bar: 'bg-indigo-500',
+    border: 'border-l-indigo-500',
+  },
+  {
+    key: 'rose',
+    label: 'Vermelho / Repressivo',
+    badge: 'bg-rose-100 text-rose-800 dark:bg-rose-950/70 dark:text-rose-300 border-rose-200 dark:border-rose-800',
+    bar: 'bg-rose-500',
+    border: 'border-l-rose-500',
+  },
+  {
+    key: 'teal',
+    label: 'Verde Petróleo',
+    badge: 'bg-teal-100 text-teal-800 dark:bg-teal-950/70 dark:text-teal-300 border-teal-200 dark:border-teal-800',
+    bar: 'bg-teal-500',
+    border: 'border-l-teal-500',
+  },
+];
+
+const getGroupColorConfig = (key?: string) =>
+  GROUP_COLORS.find(c => c.key === key) || GROUP_COLORS[0];
+
+const MONTH_NAMES = [
+  'Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho',
+  'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro',
+];
+const AVAILABLE_YEARS = [2024, 2025, 2026, 2027, 2028, 2029, 2030];
+
+export default function OperacoesPage() {
+  const now = new Date();
+  const [mes, setMes] = useState<number>(now.getMonth() + 1);
+  const [ano, setAno] = useState<number>(now.getFullYear());
+  const [activeTab, setActiveTab] = useState<ActiveTab>('painel');
+
+  // Theme & User
+  const [isDark, setIsDark] = useState<boolean>(false);
+  const [mounted, setMounted] = useState<boolean>(false);
+  const [currentUser, setCurrentUser] = useState<UserProfile>(() => storage.getCurrentUser());
+  const [availableUsers, setAvailableUsers] = useState<UserProfile[]>(() => storage.getUsers());
+  const [notification, setNotification] = useState<string | null>(null);
+
+  // Domain Data
+  const [teams, setTeams] = useState<string[]>([]);
+  const [natures, setNatures] = useState<OperationNature[]>([]);
+  const [groups, setGroups] = useState<OperationGroup[]>([]);
+  const [goals, setGoals] = useState<OperationGroupTeamGoal[]>([]);
+  const [records, setRecords] = useState<OperationRecord[]>([]);
+
+  // Filters
+  const [panelGroupFilter, setPanelGroupFilter] = useState<string>('TODOS');
+  const [panelTeamFilter, setPanelTeamFilter] = useState<string>('TODAS');
+  const [showAllTeamsInPanel, setShowAllTeamsInPanel] = useState<boolean>(false);
+  const [natureSearch, setNatureSearch] = useState<string>('');
+  const [recordSearch, setRecordSearch] = useState<string>('');
+  const [recordTeamFilter, setRecordTeamFilter] = useState<string>('TODAS');
+  const [recordGroupFilter, setRecordGroupFilter] = useState<string>('TODOS');
+
+  // Modals: Natureza
+  const [isNatureModalOpen, setIsNatureModalOpen] = useState(false);
+  const [editingNatureId, setEditingNatureId] = useState<string | null>(null);
+  const [natureForm, setNatureForm] = useState({ codigo: '', descricao: '' });
+  const [natureError, setNatureError] = useState<string | null>(null);
+
+  // Modals: Grupo
+  const [isGroupModalOpen, setIsGroupModalOpen] = useState(false);
+  const [editingGroupId, setEditingGroupId] = useState<string | null>(null);
+  const [groupForm, setGroupForm] = useState<{
+    nome: string;
+    descricao: string;
+    cor: string;
+    natureza_codigos: string[];
+  }>({ nome: '', descricao: '', cor: 'emerald', natureza_codigos: [] });
+  const [groupNatureSearch, setGroupNatureSearch] = useState('');
+  const [groupError, setGroupError] = useState<string | null>(null);
+
+  // Modals: Metas por Equipe no Grupo
+  const [goalsModalGroup, setGoalsModalGroup] = useState<OperationGroup | null>(null);
+  const [goalsDraft, setGoalsDraft] = useState<Record<string, number>>({});
+
+  // Modals: Registrar Operação Realizada
+  const [isRecordModalOpen, setIsRecordModalOpen] = useState(false);
+  const [recordForm, setRecordForm] = useState({
+    data: new Date().toISOString().slice(0, 10),
+    equipe: '',
+    natureza_codigo: '',
+    grupo_id: '',
+    quantidade: 1,
+    numero_reds: '',
+    observacoes: '',
+  });
+  const [recordError, setRecordError] = useState<string | null>(null);
+
+  const showToast = (msg: string) => {
+    setNotification(msg);
+    setTimeout(() => setNotification(null), 3200);
+  };
+
+  const loadData = () => {
+    setTeams(operationsStorage.getEscalaTeams());
+    setNatures(operationsStorage.getNatures());
+    setGroups(operationsStorage.getGroups());
+    setGoals(operationsStorage.getGoals(mes, ano));
+    setRecords(operationsStorage.getRecords(mes, ano));
+    setAvailableUsers(storage.getUsers());
+  };
+
+  useEffect(() => {
+    setMounted(true);
+    const savedTheme = localStorage.getItem('sgp_theme');
+    if (savedTheme === 'dark' || (!savedTheme && window.matchMedia('(prefers-color-scheme: dark)').matches)) {
+      document.documentElement.classList.add('dark');
+      setIsDark(true);
+    } else {
+      document.documentElement.classList.remove('dark');
+      setIsDark(false);
+    }
+    loadData();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mes, ano]);
+
+  const toggleTheme = () => {
+    if (isDark) {
+      document.documentElement.classList.remove('dark');
+      localStorage.setItem('sgp_theme', 'light');
+      setIsDark(false);
+    } else {
+      document.documentElement.classList.add('dark');
+      localStorage.setItem('sgp_theme', 'dark');
+      setIsDark(true);
+    }
+  };
+
+  // Mapas auxiliares
+  const naturesMap = useMemo(() => {
+    const m = new Map<string, OperationNature>();
+    natures.forEach(n => m.set(n.codigo, n));
+    return m;
+  }, [natures]);
+
+  const groupsMap = useMemo(() => {
+    const m = new Map<string, OperationGroup>();
+    groups.forEach(g => m.set(g.id, g));
+    return m;
+  }, [groups]);
+
+  // Helper para calcular realizadas por (grupo, equipe) no mês selecionado
+  const getRealizedCount = (grupo: OperationGroup, equipe: string): number => {
+    return records.reduce((acc, r) => {
+      if (r.equipe !== equipe) return acc;
+      const belongsToGroup = r.grupo_id
+        ? r.grupo_id === grupo.id
+        : grupo.natureza_codigos.includes(r.natureza_codigo);
+      return belongsToGroup ? acc + (r.quantidade || 1) : acc;
+    }, 0);
+  };
+
+  const getTeamGoal = (grupoId: string, equipe: string): number => {
+    const found = goals.find(g => g.grupo_id === grupoId && g.equipe === equipe);
+    return found ? found.meta_quantidade : 0;
+  };
+
+  // KPIs Gerais
+  const kpis = useMemo(() => {
+    let totalMeta = 0;
+    let totalRealizado = 0;
+    let metasBatidas = 0;
+    let totalMetasDefinidas = 0;
+
+    groups.forEach(grp => {
+      teams.forEach(eq => {
+        const meta = getTeamGoal(grp.id, eq);
+        const real = getRealizedCount(grp, eq);
+        totalMeta += meta;
+        if (meta > 0) {
+          totalMetasDefinidas++;
+          if (real >= meta) metasBatidas++;
+        }
+      });
+    });
+
+    totalRealizado = records.reduce((acc, r) => acc + (r.quantidade || 1), 0);
+    const pct = totalMeta > 0 ? Math.min(100, Math.round((totalRealizado / totalMeta) * 100)) : 0;
+
+    return {
+      totalGroups: groups.length,
+      totalNatures: natures.length,
+      totalMeta,
+      totalRealizado,
+      pct,
+      metasBatidas,
+      totalMetasDefinidas,
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [groups, teams, goals, records, natures]);
+
+  // ==========================================
+  // HANDLERS: NATUREZAS
+  // ==========================================
+  const openNewNatureModal = () => {
+    setEditingNatureId(null);
+    setNatureForm({ codigo: '', descricao: '' });
+    setNatureError(null);
+    setIsNatureModalOpen(true);
+  };
+
+  const openEditNatureModal = (n: OperationNature) => {
+    setEditingNatureId(n.id);
+    setNatureForm({ codigo: n.codigo, descricao: n.descricao });
+    setNatureError(null);
+    setIsNatureModalOpen(true);
+  };
+
+  const handleSaveNature = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (editingNatureId) {
+      const res = operationsStorage.updateNature(editingNatureId, natureForm.codigo, natureForm.descricao);
+      if (!res.ok) {
+        setNatureError(res.error || 'Erro ao atualizar natureza.');
+        return;
+      }
+      showToast('Natureza atualizada com sucesso!');
+    } else {
+      const res = operationsStorage.addNature(natureForm.codigo, natureForm.descricao);
+      if (!res.ok) {
+        setNatureError(res.error || 'Erro ao cadastrar natureza.');
+        return;
+      }
+      showToast('Natureza cadastrada com sucesso!');
+    }
+    setIsNatureModalOpen(false);
+    loadData();
+  };
+
+  const handleDeleteNature = (n: OperationNature) => {
+    if (!confirm(`Deseja excluir a natureza ${n.codigo} — ${n.descricao}?`)) return;
+    operationsStorage.deleteNature(n.id);
+    showToast('Natureza excluída.');
+    loadData();
+  };
+
+  // ==========================================
+  // HANDLERS: GRUPOS & VÍNCULOS
+  // ==========================================
+  const openNewGroupModal = () => {
+    setEditingGroupId(null);
+    setGroupForm({ nome: '', descricao: '', cor: 'emerald', natureza_codigos: [] });
+    setGroupNatureSearch('');
+    setGroupError(null);
+    setIsGroupModalOpen(true);
+  };
+
+  const openEditGroupModal = (g: OperationGroup) => {
+    setEditingGroupId(g.id);
+    setGroupForm({
+      nome: g.nome,
+      descricao: g.descricao || '',
+      cor: g.cor || 'emerald',
+      natureza_codigos: [...g.natureza_codigos],
+    });
+    setGroupNatureSearch('');
+    setGroupError(null);
+    setIsGroupModalOpen(true);
+  };
+
+  const toggleNatureInGroupForm = (codigo: string) => {
+    setGroupForm(prev => {
+      const exists = prev.natureza_codigos.includes(codigo);
+      return {
+        ...prev,
+        natureza_codigos: exists
+          ? prev.natureza_codigos.filter(c => c !== codigo)
+          : [...prev.natureza_codigos, codigo],
+      };
+    });
+  };
+
+  const handleSaveGroup = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (editingGroupId) {
+      const res = operationsStorage.updateGroup(editingGroupId, {
+        nome: groupForm.nome,
+        descricao: groupForm.descricao,
+        cor: groupForm.cor,
+        natureza_codigos: groupForm.natureza_codigos,
+      });
+      if (!res.ok) {
+        setGroupError(res.error || 'Erro ao atualizar grupo.');
+        return;
+      }
+      showToast('Grupo atualizado com sucesso!');
+    } else {
+      const res = operationsStorage.addGroup(
+        groupForm.nome,
+        groupForm.descricao,
+        groupForm.cor,
+        groupForm.natureza_codigos
+      );
+      if (!res.ok) {
+        setGroupError(res.error || 'Erro ao criar grupo.');
+        return;
+      }
+      showToast('Grupo criado com sucesso!');
+    }
+    setIsGroupModalOpen(false);
+    loadData();
+  };
+
+  const handleDeleteGroup = (g: OperationGroup) => {
+    if (!confirm(`Deseja excluir o grupo "${g.nome}" e suas metas vinculadas?`)) return;
+    operationsStorage.deleteGroup(g.id);
+    showToast('Grupo excluído.');
+    loadData();
+  };
+
+  // ==========================================
+  // HANDLERS: METAS POR EQUIPE NO GRUPO
+  // ==========================================
+  const openGoalsModal = (g: OperationGroup) => {
+    const draft: Record<string, number> = {};
+    teams.forEach(eq => {
+      draft[eq] = getTeamGoal(g.id, eq);
+    });
+    setGoalsDraft(draft);
+    setGoalsModalGroup(g);
+  };
+
+  const handleSaveGroupGoals = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!goalsModalGroup) return;
+    teams.forEach(eq => {
+      operationsStorage.setTeamGoal(goalsModalGroup.id, eq, mes, ano, goalsDraft[eq] || 0);
+    });
+    showToast(`Metas do grupo "${goalsModalGroup.nome}" salvas para ${MONTH_NAMES[mes - 1]}/${ano}!`);
+    setGoalsModalGroup(null);
+    loadData();
+  };
+
+  const handleCopyPrevMonthGoals = () => {
+    const count = operationsStorage.copyGoalsFromPreviousMonth(mes, ano);
+    if (count > 0) {
+      showToast(`${count} meta(s) copiada(s) do mês anterior!`);
+      loadData();
+    } else {
+      showToast('Nenhuma nova meta encontrada no mês anterior para copiar.');
+    }
+  };
+
+  // ==========================================
+  // HANDLERS: REGISTRO DE OPERAÇÕES REALIZADAS
+  // ==========================================
+  const openRegisterRecordModal = (preselectedGroupId?: string) => {
+    const defaultDate = `${ano}-${String(mes).padStart(2, '0')}-${String(
+      Math.min(now.getDate(), new Date(ano, mes, 0).getDate())
+    ).padStart(2, '0')}`;
+
+    const grp = preselectedGroupId ? groupsMap.get(preselectedGroupId) : undefined;
+    const firstNature = grp && grp.natureza_codigos.length > 0
+      ? grp.natureza_codigos[0]
+      : natures[0]?.codigo || '';
+
+    setRecordForm({
+      data: defaultDate,
+      equipe: teams[0] || '',
+      natureza_codigo: firstNature,
+      grupo_id: preselectedGroupId || '',
+      quantidade: 1,
+      numero_reds: '',
+      observacoes: '',
+    });
+    setRecordError(null);
+    setIsRecordModalOpen(true);
+  };
+
+  // Grupos compatíveis com a natureza selecionada no modal de registro
+  const matchingGroupsForSelectedNature = useMemo(() => {
+    if (!recordForm.natureza_codigo) return [];
+    return groups.filter(g => g.natureza_codigos.includes(recordForm.natureza_codigo));
+  }, [groups, recordForm.natureza_codigo]);
+
+  const handleSaveRecord = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!recordForm.data || !recordForm.equipe || !recordForm.natureza_codigo) {
+      setRecordError('Preencha data, equipe e natureza da operação.');
+      return;
+    }
+
+    let resolvedGroupId = recordForm.grupo_id;
+    if (!resolvedGroupId && matchingGroupsForSelectedNature.length === 1) {
+      resolvedGroupId = matchingGroupsForSelectedNature[0].id;
+    }
+
+    operationsStorage.addRecord({
+      data: recordForm.data,
+      equipe: recordForm.equipe,
+      natureza_codigo: recordForm.natureza_codigo,
+      grupo_id: resolvedGroupId || undefined,
+      quantidade: Number(recordForm.quantidade) || 1,
+      numero_reds: recordForm.numero_reds.trim() || undefined,
+      observacoes: recordForm.observacoes.trim() || undefined,
+      registrado_por: currentUser.nome_guerra,
+    });
+
+    showToast('Operação registrada com sucesso!');
+    setIsRecordModalOpen(false);
+    loadData();
+  };
+
+  const handleDeleteRecord = (id: string) => {
+    if (!confirm('Deseja excluir este lançamento de operação?')) return;
+    operationsStorage.deleteRecord(id);
+    showToast('Lançamento excluído.');
+    loadData();
+  };
+
+  // Listas filtradas
+  const filteredNatures = useMemo(() => {
+    const q = natureSearch.trim().toLowerCase();
+    if (!q) return natures;
+    return natures.filter(
+      n => n.codigo.toLowerCase().includes(q) || n.descricao.toLowerCase().includes(q)
+    );
+  }, [natures, natureSearch]);
+
+  const filteredRecords = useMemo(() => {
+    const q = recordSearch.trim().toLowerCase();
+    return records.filter(r => {
+      if (recordTeamFilter !== 'TODAS' && r.equipe !== recordTeamFilter) return false;
+      if (recordGroupFilter !== 'TODOS') {
+        const grp = groupsMap.get(recordGroupFilter);
+        const matchesGrp = r.grupo_id
+          ? r.grupo_id === recordGroupFilter
+          : grp?.natureza_codigos.includes(r.natureza_codigo);
+        if (!matchesGrp) return false;
+      }
+      if (!q) return true;
+      const natDesc = naturesMap.get(r.natureza_codigo)?.descricao || '';
+      return (
+        r.natureza_codigo.toLowerCase().includes(q) ||
+        natDesc.toLowerCase().includes(q) ||
+        r.equipe.toLowerCase().includes(q) ||
+        (r.numero_reds || '').toLowerCase().includes(q) ||
+        (r.observacoes || '').toLowerCase().includes(q)
+      );
+    });
+  }, [records, recordSearch, recordTeamFilter, recordGroupFilter, groupsMap, naturesMap]);
+
+  if (!mounted) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-[#f4f7fb] dark:bg-[#070b13]">
+        <div className="w-8 h-8 rounded-full border-4 border-emerald-600 border-t-transparent animate-spin" />
+      </div>
+    );
+  }
+
+  return (
+    <div className="min-h-screen bg-[#f4f7fb] dark:bg-[#070b13] text-slate-900 dark:text-slate-100 transition-colors pb-16 font-sans">
+      {/* Toast */}
+      {notification && (
+        <div className="fixed bottom-6 right-6 z-50 bg-slate-900 text-white dark:bg-sky-600 px-4 py-2.5 rounded-xl shadow-2xl flex items-center space-x-2 text-xs font-semibold">
+          <CheckCircle2 className="w-4 h-4 text-emerald-400 dark:text-white" />
+          <span>{notification}</span>
+        </div>
+      )}
+
+      {/* HEADER */}
+      <header className="sticky top-0 z-40 bg-white/95 dark:bg-[#0c121e]/95 backdrop-blur-md border-b border-slate-200 dark:border-slate-800/80 px-4 sm:px-6 py-2.5">
+        <div className="max-w-[1700px] mx-auto flex flex-wrap items-center justify-between gap-3">
+          {/* Logo & Pelotão */}
+          <div className="flex items-center space-x-3">
+            <div className="w-9 h-9 rounded-xl bg-emerald-700 text-white flex items-center justify-center font-black text-sm shadow-sm">
+              <Shield className="w-5 h-5 text-emerald-300" />
+            </div>
+            <div>
+              <div className="flex items-center space-x-2">
+                <span className="font-extrabold text-slate-900 dark:text-white text-sm sm:text-base tracking-tight">
+                  2º Pelotão Salinas
+                </span>
+                <span className="text-xs px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300 font-bold">
+                  Operações
+                </span>
+              </div>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400 font-medium">
+                11ª RPM - 2ª Cia PM Ind
+              </p>
+            </div>
+          </div>
+
+          {/* Seletor de Módulo (Escala <-> Operações) */}
+          <div className="flex items-center bg-slate-100 dark:bg-slate-800/90 p-1 rounded-full border border-slate-200 dark:border-slate-700">
+            <Link
+              href="/"
+              className="inline-flex items-center space-x-1.5 px-3.5 py-1 rounded-full text-xs font-semibold text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white transition-colors"
+            >
+              <Calendar className="w-3.5 h-3.5" />
+              <span>Escala Mensal</span>
+            </Link>
+            <span className="inline-flex items-center space-x-1.5 px-3.5 py-1 rounded-full text-xs font-bold bg-emerald-600 text-white shadow-sm">
+              <Target className="w-3.5 h-3.5" />
+              <span>Operações Policiais</span>
+            </span>
+          </div>
+
+          {/* Perfil & Dark Mode */}
+          <div className="flex items-center space-x-2.5">
+            <div className="flex items-center space-x-2 bg-slate-100 dark:bg-slate-800/80 px-2.5 py-1 rounded-full border border-slate-200 dark:border-slate-700">
+              <select
+                value={currentUser.id}
+                onChange={(e) => {
+                  const u = availableUsers.find(x => x.id === e.target.value);
+                  if (u) {
+                    storage.setCurrentUser(u.id);
+                    setCurrentUser(u);
+                  }
+                }}
+                className="bg-transparent text-xs font-semibold text-slate-800 dark:text-slate-200 focus:outline-none cursor-pointer pr-1"
+              >
+                {availableUsers.map(u => (
+                  <option key={u.id} value={u.id} className="bg-white dark:bg-slate-900 text-slate-900 dark:text-white">
+                    {u.nome_guerra}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <button
+              onClick={toggleTheme}
+              className="inline-flex items-center space-x-1.5 px-3 py-1.5 rounded-full bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 text-xs font-semibold border border-slate-200 dark:border-slate-700 shadow-2xs transition-colors"
+            >
+              {isDark ? (
+                <>
+                  <Sun className="w-3.5 h-3.5 text-amber-400" />
+                  <span className="hidden sm:inline">Claro</span>
+                </>
+              ) : (
+                <>
+                  <Moon className="w-3.5 h-3.5 text-slate-700" />
+                  <span className="hidden sm:inline">Escuro</span>
+                </>
+              )}
+            </button>
+          </div>
+        </div>
+      </header>
+
+      {/* MAIN CONTENT */}
+      <main className="max-w-[1700px] mx-auto px-3 sm:px-6 py-5 space-y-5">
+        {/* Top Title + Month/Year + Primary CTA */}
+        <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+          <div>
+            <h1 className="text-2xl font-black text-slate-900 dark:text-white tracking-tight">
+              Controle de Operações Policiais
+            </h1>
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+              Grupos de operações, naturezas vinculadas, metas por equipe da escala ({teams.length} equipes) e acompanhamento de realizadas
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2.5">
+            {/* Seletor de Mês/Ano */}
+            <div className="flex items-center bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl px-2.5 py-1.5 shadow-xs space-x-2">
+              <Calendar className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+              <select
+                value={mes}
+                onChange={e => setMes(Number(e.target.value))}
+                className="bg-transparent text-xs font-bold text-slate-800 dark:text-slate-100 focus:outline-none cursor-pointer"
+              >
+                {MONTH_NAMES.map((m, idx) => (
+                  <option key={m} value={idx + 1} className="bg-white dark:bg-slate-900">
+                    {m}
+                  </option>
+                ))}
+              </select>
+              <span className="text-slate-300 dark:text-slate-700">/</span>
+              <select
+                value={ano}
+                onChange={e => setAno(Number(e.target.value))}
+                className="bg-transparent text-xs font-bold text-slate-800 dark:text-slate-100 focus:outline-none cursor-pointer"
+              >
+                {AVAILABLE_YEARS.map(y => (
+                  <option key={y} value={y} className="bg-white dark:bg-slate-900">
+                    {y}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <button
+              onClick={() => openRegisterRecordModal()}
+              className="inline-flex items-center space-x-1.5 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-sm transition-colors"
+            >
+              <Plus className="w-4 h-4" />
+              <span>Registrar Operação</span>
+            </button>
+          </div>
+        </div>
+
+        {/* SUB-NAVIGATION TABS */}
+        <div className="flex items-center space-x-1.5 overflow-x-auto pb-1 border-b border-slate-200 dark:border-slate-800">
+          <button
+            onClick={() => setActiveTab('painel')}
+            className={`inline-flex items-center space-x-2 px-4 py-2 rounded-t-xl text-xs font-bold transition-colors whitespace-nowrap ${
+              activeTab === 'painel'
+                ? 'bg-white dark:bg-slate-900 text-emerald-700 dark:text-emerald-400 border border-b-0 border-slate-200 dark:border-slate-800 shadow-xs'
+                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+            }`}
+          >
+            <BarChart3 className="w-4 h-4" />
+            <span>Painel & Metas ({MONTH_NAMES[mes - 1]})</span>
+          </button>
+
+          <button
+            onClick={() => setActiveTab('grupos')}
+            className={`inline-flex items-center space-x-2 px-4 py-2 rounded-t-xl text-xs font-bold transition-colors whitespace-nowrap ${
+              activeTab === 'grupos'
+                ? 'bg-white dark:bg-slate-900 text-emerald-700 dark:text-emerald-400 border border-b-0 border-slate-200 dark:border-slate-800 shadow-xs'
+                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+            }`}
+          >
+            <Layers className="w-4 h-4" />
+            <span>Grupos & Vínculos ({groups.length})</span>
+          </button>
+
+          <button
+            onClick={() => setActiveTab('naturezas')}
+            className={`inline-flex items-center space-x-2 px-4 py-2 rounded-t-xl text-xs font-bold transition-colors whitespace-nowrap ${
+              activeTab === 'naturezas'
+                ? 'bg-white dark:bg-slate-900 text-emerald-700 dark:text-emerald-400 border border-b-0 border-slate-200 dark:border-slate-800 shadow-xs'
+                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+            }`}
+          >
+            <Tag className="w-4 h-4" />
+            <span>Naturezas ({natures.length})</span>
+          </button>
+
+          <button
+            onClick={() => setActiveTab('lancamentos')}
+            className={`inline-flex items-center space-x-2 px-4 py-2 rounded-t-xl text-xs font-bold transition-colors whitespace-nowrap ${
+              activeTab === 'lancamentos'
+                ? 'bg-white dark:bg-slate-900 text-emerald-700 dark:text-emerald-400 border border-b-0 border-slate-200 dark:border-slate-800 shadow-xs'
+                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+            }`}
+          >
+            <ClipboardList className="w-4 h-4" />
+            <span>Lançamentos Realizados ({records.length})</span>
+          </button>
+        </div>
+
+        {/* ===================================================================== */}
+        {/* TAB 1: PAINEL & METAS */}
+        {/* ===================================================================== */}
+        {activeTab === 'painel' && (
+          <div className="space-y-5">
+            {/* KPIs */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+              <div className="bg-white dark:bg-slate-900 rounded-2xl p-4 border border-slate-200 dark:border-slate-800 shadow-xs">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">Grupos Configurados</span>
+                  <Layers className="w-4 h-4 text-sky-500" />
+                </div>
+                <div className="mt-2 text-2xl font-black text-slate-900 dark:text-white">
+                  {kpis.totalGroups}
+                </div>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
+                  {kpis.totalNatures} naturezas cadastradas
+                </p>
+              </div>
+
+              <div className="bg-white dark:bg-slate-900 rounded-2xl p-4 border border-slate-200 dark:border-slate-800 shadow-xs">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">Meta Total ({MONTH_NAMES[mes - 1]})</span>
+                  <Target className="w-4 h-4 text-amber-500" />
+                </div>
+                <div className="mt-2 text-2xl font-black text-slate-900 dark:text-white">
+                  {kpis.totalMeta}
+                </div>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
+                  {kpis.totalMetasDefinidas} metas equipe/grupo definidas
+                </p>
+              </div>
+
+              <div className="bg-white dark:bg-slate-900 rounded-2xl p-4 border border-slate-200 dark:border-slate-800 shadow-xs">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">Operações Realizadas</span>
+                  <CheckCircle2 className="w-4 h-4 text-emerald-500" />
+                </div>
+                <div className="mt-2 text-2xl font-black text-emerald-600 dark:text-emerald-400">
+                  {kpis.totalRealizado}
+                </div>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
+                  {kpis.metasBatidas} de {kpis.totalMetasDefinidas} metas atingidas
+                </p>
+              </div>
+
+              <div className="bg-white dark:bg-slate-900 rounded-2xl p-4 border border-slate-200 dark:border-slate-800 shadow-xs">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">Cumprimento Geral</span>
+                  <BarChart3 className="w-4 h-4 text-indigo-500" />
+                </div>
+                <div className="mt-2 text-2xl font-black text-slate-900 dark:text-white">
+                  {kpis.pct}%
+                </div>
+                <div className="w-full h-2 bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden mt-2">
+                  <div
+                    className="h-full bg-emerald-500 transition-all duration-300"
+                    style={{ width: `${kpis.pct}%` }}
+                  />
+                </div>
+              </div>
+            </div>
+
+            {/* Filtros do Painel */}
+            {groups.length > 0 && (
+              <div className="bg-white dark:bg-slate-900 rounded-2xl p-3.5 border border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3">
+                <div className="flex flex-wrap items-center gap-3">
+                  <div className="flex items-center space-x-2">
+                    <span className="text-xs font-semibold text-slate-500">Grupo:</span>
+                    <select
+                      value={panelGroupFilter}
+                      onChange={e => setPanelGroupFilter(e.target.value)}
+                      className="bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-2.5 py-1.5 text-xs font-semibold"
+                    >
+                      <option value="TODOS">Todos os Grupos</option>
+                      {groups.map(g => (
+                        <option key={g.id} value={g.id}>
+                          {g.nome}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className="flex items-center space-x-2">
+                    <span className="text-xs font-semibold text-slate-500">Equipe (Escala):</span>
+                    <select
+                      value={panelTeamFilter}
+                      onChange={e => setPanelTeamFilter(e.target.value)}
+                      className="bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-2.5 py-1.5 text-xs font-semibold"
+                    >
+                      <option value="TODAS">Todas as Equipes</option>
+                      {teams.map(t => (
+                        <option key={t} value={t}>
+                          {t}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+
+                <label className="inline-flex items-center space-x-2 text-xs font-medium text-slate-600 dark:text-slate-300 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={showAllTeamsInPanel}
+                    onChange={e => setShowAllTeamsInPanel(e.target.checked)}
+                    className="rounded border-slate-300 text-emerald-600 focus:ring-emerald-500"
+                  />
+                  <span>Exibir também equipes sem meta (0)</span>
+                </label>
+              </div>
+            )}
+
+            {/* Empty State quando não há grupos */}
+            {groups.length === 0 ? (
+              <div className="bg-white dark:bg-slate-900 rounded-2xl p-8 border border-dashed border-slate-300 dark:border-slate-700 text-center space-y-3">
+                <div className="w-12 h-12 rounded-2xl bg-emerald-100 dark:bg-emerald-950 text-emerald-600 dark:text-emerald-400 flex items-center justify-center mx-auto">
+                  <Layers className="w-6 h-6" />
+                </div>
+                <h2 className="text-base font-bold text-slate-900 dark:text-white">
+                  Nenhum Grupo de Operações cadastrado ainda
+                </h2>
+                <p className="text-xs text-slate-500 dark:text-slate-400 max-w-lg mx-auto">
+                  As {natures.length} naturezas iniciais já estão carregadas! Crie seus grupos de operações, vincule as naturezas desejadas e alimente a quantidade de operações que cada equipe da escala deve realizar.
+                </p>
+                <div className="flex items-center justify-center gap-3 pt-2">
+                  <button
+                    onClick={() => {
+                      setActiveTab('grupos');
+                      openNewGroupModal();
+                    }}
+                    className="inline-flex items-center space-x-1.5 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-sm"
+                  >
+                    <Plus className="w-4 h-4" />
+                    <span>Criar Primeiro Grupo</span>
+                  </button>
+                  <button
+                    onClick={() => setActiveTab('naturezas')}
+                    className="inline-flex items-center space-x-1.5 px-4 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-bold"
+                  >
+                    <Tag className="w-4 h-4" />
+                    <span>Ver Naturezas ({natures.length})</span>
+                  </button>
+                </div>
+              </div>
+            ) : (
+              /* Lista de Grupos no Painel */
+              <div className="space-y-4">
+                {groups
+                  .filter(g => panelGroupFilter === 'TODOS' || g.id === panelGroupFilter)
+                  .map(grp => {
+                    const colorCfg = getGroupColorConfig(grp.cor);
+                    const visibleTeams = teams.filter(eq => {
+                      if (panelTeamFilter !== 'TODAS' && eq !== panelTeamFilter) return false;
+                      if (showAllTeamsInPanel) return true;
+                      return getTeamGoal(grp.id, eq) > 0 || getRealizedCount(grp, eq) > 0;
+                    });
+
+                    const grpMetaTotal = teams.reduce((sum, eq) => sum + getTeamGoal(grp.id, eq), 0);
+                    const grpRealTotal = teams.reduce((sum, eq) => sum + getRealizedCount(grp, eq), 0);
+                    const grpPct = grpMetaTotal > 0 ? Math.min(100, Math.round((grpRealTotal / grpMetaTotal) * 100)) : 0;
+
+                    return (
+                      <div
+                        key={grp.id}
+                        className={`bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 border-l-4 ${colorCfg.border} shadow-xs overflow-hidden`}
+                      >
+                        {/* Group Card Header */}
+                        <div className="p-4 border-b border-slate-100 dark:border-slate-800 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
+                          <div className="space-y-1.5">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <h3 className="text-base font-extrabold text-slate-900 dark:text-white">
+                                {grp.nome}
+                              </h3>
+                              <span className={`text-[11px] px-2 py-0.5 rounded-full font-bold border ${colorCfg.badge}`}>
+                                {grpRealTotal} / {grpMetaTotal} realizadas ({grpPct}%)
+                              </span>
+                            </div>
+                            {grp.descricao && (
+                              <p className="text-xs text-slate-500 dark:text-slate-400">{grp.descricao}</p>
+                            )}
+                            {/* Naturezas vinculadas */}
+                            <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                              {grp.natureza_codigos.length === 0 ? (
+                                <span className="text-[11px] text-amber-600 dark:text-amber-400 font-medium flex items-center gap-1">
+                                  <AlertCircle className="w-3.5 h-3.5" />
+                                  Nenhuma natureza vinculada
+                                </span>
+                              ) : (
+                                grp.natureza_codigos.map(code => {
+                                  const nat = naturesMap.get(code);
+                                  return (
+                                    <span
+                                      key={code}
+                                      title={nat?.descricao || code}
+                                      className="inline-flex items-center px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 text-[11px] font-mono font-semibold border border-slate-200 dark:border-slate-700"
+                                    >
+                                      {code}
+                                    </span>
+                                  );
+                                })
+                              )}
+                            </div>
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-2">
+                            <button
+                              onClick={() => openGoalsModal(grp)}
+                              className="inline-flex items-center space-x-1.5 px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 text-xs font-bold transition-colors"
+                            >
+                              <Users className="w-3.5 h-3.5" />
+                              <span>Alimentar Metas por Equipe</span>
+                            </button>
+                            <button
+                              onClick={() => openRegisterRecordModal(grp.id)}
+                              className="inline-flex items-center space-x-1.5 px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition-colors"
+                            >
+                              <Plus className="w-3.5 h-3.5" />
+                              <span>Lançar neste Grupo</span>
+                            </button>
+                          </div>
+                        </div>
+
+                        {/* Tabela de Equipes */}
+                        {visibleTeams.length === 0 ? (
+                          <div className="p-5 text-center text-xs text-slate-500 dark:text-slate-400">
+                            Nenhuma equipe com meta definida neste grupo para {MONTH_NAMES[mes - 1]}/{ano}.{' '}
+                            <button
+                              onClick={() => openGoalsModal(grp)}
+                              className="text-emerald-600 dark:text-emerald-400 font-bold hover:underline"
+                            >
+                              Clique aqui para alimentar as metas das equipes.
+                            </button>
+                          </div>
+                        ) : (
+                          <div className="overflow-x-auto">
+                            <table className="w-full text-left border-collapse">
+                              <thead>
+                                <tr className="bg-slate-50 dark:bg-slate-800/50 text-[11px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider border-b border-slate-100 dark:border-slate-800">
+                                  <th className="py-2.5 px-4">Equipe (Escala)</th>
+                                  <th className="py-2.5 px-4 text-center">Meta</th>
+                                  <th className="py-2.5 px-4 text-center">Realizadas</th>
+                                  <th className="py-2.5 px-4 text-center">Faltam</th>
+                                  <th className="py-2.5 px-4 w-56">Progresso</th>
+                                  <th className="py-2.5 px-4 text-right">Status</th>
+                                </tr>
+                              </thead>
+                              <tbody className="divide-y divide-slate-100 dark:divide-slate-800 text-xs">
+                                {visibleTeams.map(eq => {
+                                  const meta = getTeamGoal(grp.id, eq);
+                                  const real = getRealizedCount(grp, eq);
+                                  const faltam = Math.max(0, meta - real);
+                                  const pct = meta > 0 ? Math.min(100, Math.round((real / meta) * 100)) : real > 0 ? 100 : 0;
+                                  const completed = meta > 0 && real >= meta;
+
+                                  return (
+                                    <tr key={eq} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/30">
+                                      <td className="py-2.5 px-4 font-extrabold text-slate-900 dark:text-white">
+                                        <span className="inline-flex items-center px-2.5 py-0.5 rounded-lg bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-mono">
+                                          {eq}
+                                        </span>
+                                      </td>
+                                      <td className="py-2.5 px-4 text-center font-bold text-slate-700 dark:text-slate-300">
+                                        {meta}
+                                      </td>
+                                      <td className="py-2.5 px-4 text-center font-black text-emerald-600 dark:text-emerald-400">
+                                        {real}
+                                      </td>
+                                      <td className="py-2.5 px-4 text-center font-semibold text-slate-500 dark:text-slate-400">
+                                        {meta > 0 ? faltam : '—'}
+                                      </td>
+                                      <td className="py-2.5 px-4">
+                                        <div className="flex items-center space-x-2">
+                                          <div className="flex-1 h-2 bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden">
+                                            <div
+                                              className={`h-full transition-all duration-300 ${
+                                                completed ? 'bg-emerald-500' : colorCfg.bar
+                                              }`}
+                                              style={{ width: `${pct}%` }}
+                                            />
+                                          </div>
+                                          <span className="text-[11px] font-bold w-9 text-right text-slate-600 dark:text-slate-300">
+                                            {pct}%
+                                          </span>
+                                        </div>
+                                      </td>
+                                      <td className="py-2.5 px-4 text-right">
+                                        {completed ? (
+                                          <span className="inline-flex items-center space-x-1 px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300 text-[11px] font-bold">
+                                            <Check className="w-3 h-3" />
+                                            <span>Meta Batida</span>
+                                          </span>
+                                        ) : meta === 0 ? (
+                                          <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-400 text-[11px] font-semibold">
+                                            Sem Meta
+                                          </span>
+                                        ) : real > 0 ? (
+                                          <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300 text-[11px] font-bold">
+                                            Em Andamento
+                                          </span>
+                                        ) : (
+                                          <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-rose-100 text-rose-800 dark:bg-rose-950 dark:text-rose-300 text-[11px] font-bold">
+                                            Pendente
+                                          </span>
+                                        )}
+                                      </td>
+                                    </tr>
+                                  );
+                                })}
+                              </tbody>
+                            </table>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* ===================================================================== */}
+        {/* TAB 2: GRUPOS & VÍNCULOS */}
+        {/* ===================================================================== */}
+        {activeTab === 'grupos' && (
+          <div className="space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="text-lg font-extrabold text-slate-900 dark:text-white">
+                  Grupos de Operações & Vínculo de Naturezas
+                </h2>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  Cadastre os grupos, vincule as naturezas específicas a cada grupo e alimente a quantidade de operações que cada equipe da escala deve realizar.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  onClick={handleCopyPrevMonthGoals}
+                  className="inline-flex items-center space-x-1.5 px-3.5 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs font-bold text-slate-700 dark:text-slate-200 shadow-xs"
+                >
+                  <Copy className="w-3.5 h-3.5" />
+                  <span>Copiar Metas do Mês Anterior</span>
+                </button>
+                <button
+                  onClick={openNewGroupModal}
+                  className="inline-flex items-center space-x-1.5 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-sm"
+                >
+                  <Plus className="w-4 h-4" />
+                  <span>Novo Grupo</span>
+                </button>
+              </div>
+            </div>
+
+            {groups.length === 0 ? (
+              <div className="bg-white dark:bg-slate-900 rounded-2xl p-8 border border-dashed border-slate-300 dark:border-slate-700 text-center space-y-3">
+                <p className="text-sm font-bold text-slate-700 dark:text-slate-200">
+                  Nenhum grupo cadastrado ainda.
+                </p>
+                <button
+                  onClick={openNewGroupModal}
+                  className="inline-flex items-center space-x-1.5 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold"
+                >
+                  <Plus className="w-4 h-4" />
+                  <span>Criar Primeiro Grupo</span>
+                </button>
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                {groups.map(grp => {
+                  const colorCfg = getGroupColorConfig(grp.cor);
+                  const activeTeamGoals = teams
+                    .map(eq => ({ eq, meta: getTeamGoal(grp.id, eq) }))
+                    .filter(x => x.meta > 0);
+
+                  return (
+                    <div
+                      key={grp.id}
+                      className={`bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 border-l-4 ${colorCfg.border} p-4 shadow-xs flex flex-col justify-between space-y-4`}
+                    >
+                      <div className="space-y-3">
+                        <div className="flex items-start justify-between gap-2">
+                          <div>
+                            <h3 className="text-base font-extrabold text-slate-900 dark:text-white">
+                              {grp.nome}
+                            </h3>
+                            {grp.descricao && (
+                              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                                {grp.descricao}
+                              </p>
+                            )}
+                          </div>
+                          <div className="flex items-center space-x-1">
+                            <button
+                              onClick={() => openEditGroupModal(grp)}
+                              title="Editar grupo e naturezas vinculadas"
+                              className="p-1.5 rounded-lg text-slate-500 hover:text-sky-600 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+                            >
+                              <Pencil className="w-4 h-4" />
+                            </button>
+                            <button
+                              onClick={() => handleDeleteGroup(grp)}
+                              title="Excluir grupo"
+                              className="p-1.5 rounded-lg text-slate-500 hover:text-rose-600 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </button>
+                          </div>
+                        </div>
+
+                        {/* Naturezas Vinculadas */}
+                        <div>
+                          <div className="flex items-center justify-between mb-1.5">
+                            <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                              Naturezas Vinculadas ({grp.natureza_codigos.length})
+                            </span>
+                            <button
+                              onClick={() => openEditGroupModal(grp)}
+                              className="text-[11px] font-bold text-emerald-600 dark:text-emerald-400 hover:underline inline-flex items-center gap-1"
+                            >
+                              <Link2 className="w-3 h-3" />
+                              <span>Vincular / Alterar</span>
+                            </button>
+                          </div>
+                          {grp.natureza_codigos.length === 0 ? (
+                            <p className="text-xs text-amber-600 dark:text-amber-400 italic">
+                              Nenhuma natureza vinculada a este grupo.
+                            </p>
+                          ) : (
+                            <div className="flex flex-wrap gap-1.5 max-h-32 overflow-y-auto pr-1">
+                              {grp.natureza_codigos.map(code => {
+                                const nat = naturesMap.get(code);
+                                return (
+                                  <span
+                                    key={code}
+                                    className="inline-flex items-center space-x-1 px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-[11px] border border-slate-200 dark:border-slate-700"
+                                  >
+                                    <span className="font-mono font-bold text-slate-900 dark:text-white">{code}</span>
+                                    {nat && (
+                                      <span className="text-slate-500 dark:text-slate-400 truncate max-w-[200px]">
+                                        — {nat.descricao}
+                                      </span>
+                                    )}
+                                  </span>
+                                );
+                              })}
+                            </div>
+                          )}
+                        </div>
+
+                        {/* Metas do Mês */}
+                        <div className="pt-2 border-t border-slate-100 dark:border-slate-800">
+                          <div className="flex items-center justify-between mb-1.5">
+                            <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                              Metas por Equipe ({MONTH_NAMES[mes - 1]}/{ano})
+                            </span>
+                            <button
+                              onClick={() => openGoalsModal(grp)}
+                              className="text-[11px] font-bold text-sky-600 dark:text-sky-400 hover:underline inline-flex items-center gap-1"
+                            >
+                              <Target className="w-3 h-3" />
+                              <span>Alimentar Metas</span>
+                            </button>
+                          </div>
+                          {activeTeamGoals.length === 0 ? (
+                            <p className="text-xs text-slate-400 italic">
+                              Nenhuma meta definida para as equipes neste mês.
+                            </p>
+                          ) : (
+                            <div className="flex flex-wrap gap-1.5">
+                              {activeTeamGoals.map(({ eq, meta }) => (
+                                <span
+                                  key={eq}
+                                  className="inline-flex items-center space-x-1 px-2 py-0.5 rounded-lg bg-emerald-50 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 text-[11px] font-bold"
+                                >
+                                  <span className="font-mono">{eq}:</span>
+                                  <span>{meta}</span>
+                                </span>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* ===================================================================== */}
+        {/* TAB 3: NATUREZAS */}
+        {/* ===================================================================== */}
+        {activeTab === 'naturezas' && (
+          <div className="space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+              <div>
+                <h2 className="text-lg font-extrabold text-slate-900 dark:text-white">
+                  Catálogo de Naturezas de Operações
+                </h2>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  Códigos e descrições das operações policiais que podem ser vinculadas aos grupos.
+                </p>
+              </div>
+              <button
+                onClick={openNewNatureModal}
+                className="inline-flex items-center space-x-1.5 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-sm self-start sm:self-auto"
+              >
+                <Plus className="w-4 h-4" />
+                <span>Nova Natureza</span>
+              </button>
+            </div>
+
+            <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-xs overflow-hidden">
+              <div className="p-3.5 border-b border-slate-100 dark:border-slate-800 flex items-center space-x-2">
+                <Search className="w-4 h-4 text-slate-400" />
+                <input
+                  type="text"
+                  value={natureSearch}
+                  onChange={e => setNatureSearch(e.target.value)}
+                  placeholder="Buscar natureza por código (ex: Y15010) ou descrição..."
+                  className="w-full bg-transparent text-xs focus:outline-none text-slate-800 dark:text-slate-100"
+                />
+              </div>
+
+              <div className="overflow-x-auto">
+                <table className="w-full text-left border-collapse">
+                  <thead>
+                    <tr className="bg-slate-50 dark:bg-slate-800/50 text-[11px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider border-b border-slate-100 dark:border-slate-800">
+                      <th className="py-2.5 px-4 w-32">Código</th>
+                      <th className="py-2.5 px-4">Descrição da Operação</th>
+                      <th className="py-2.5 px-4">Grupos Vinculados</th>
+                      <th className="py-2.5 px-4 text-right w-28">Ações</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800 text-xs">
+                    {filteredNatures.map(nat => {
+                      const linkedGroups = groups.filter(g => g.natureza_codigos.includes(nat.codigo));
+                      return (
+                        <tr key={nat.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/30">
+                          <td className="py-2.5 px-4">
+                            <span className="inline-flex px-2.5 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 font-mono font-bold text-slate-900 dark:text-white border border-slate-200 dark:border-slate-700">
+                              {nat.codigo}
+                            </span>
+                          </td>
+                          <td className="py-2.5 px-4 font-semibold text-slate-800 dark:text-slate-200">
+                            {nat.descricao}
+                          </td>
+                          <td className="py-2.5 px-4">
+                            {linkedGroups.length === 0 ? (
+                              <span className="text-[11px] text-slate-400 italic">Sem vínculo</span>
+                            ) : (
+                              <div className="flex flex-wrap gap-1">
+                                {linkedGroups.map(g => {
+                                  const c = getGroupColorConfig(g.cor);
+                                  return (
+                                    <span
+                                      key={g.id}
+                                      className={`text-[11px] px-2 py-0.5 rounded-full font-bold border ${c.badge}`}
+                                    >
+                                      {g.nome}
+                                    </span>
+                                  );
+                                })}
+                              </div>
+                            )}
+                          </td>
+                          <td className="py-2.5 px-4 text-right space-x-1">
+                            <button
+                              onClick={() => openEditNatureModal(nat)}
+                              title="Editar"
+                              className="p-1.5 rounded-lg text-slate-500 hover:text-sky-600 hover:bg-slate-100 dark:hover:bg-slate-800"
+                            >
+                              <Pencil className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              onClick={() => handleDeleteNature(nat)}
+                              title="Excluir"
+                              className="p-1.5 rounded-lg text-slate-500 hover:text-rose-600 hover:bg-slate-100 dark:hover:bg-slate-800"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                    {filteredNatures.length === 0 && (
+                      <tr>
+                        <td colSpan={4} className="py-8 text-center text-xs text-slate-400">
+                          Nenhuma natureza encontrada.
+                        </td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* ===================================================================== */}
+        {/* TAB 4: LANÇAMENTOS REALIZADOS */}
+        {/* ===================================================================== */}
+        {activeTab === 'lancamentos' && (
+          <div className="space-y-4">
+            <div className="bg-white dark:bg-slate-900 rounded-2xl p-3.5 border border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3">
+              <div className="flex flex-wrap items-center gap-2.5 flex-1">
+                <div className="flex items-center space-x-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-2.5 py-1.5 min-w-[220px] flex-1 max-w-sm">
+                  <Search className="w-3.5 h-3.5 text-slate-400" />
+                  <input
+                    type="text"
+                    value={recordSearch}
+                    onChange={e => setRecordSearch(e.target.value)}
+                    placeholder="Buscar código, REDS, observação..."
+                    className="bg-transparent text-xs w-full focus:outline-none"
+                  />
+                </div>
+
+                <select
+                  value={recordTeamFilter}
+                  onChange={e => setRecordTeamFilter(e.target.value)}
+                  className="bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-2.5 py-1.5 text-xs font-semibold"
+                >
+                  <option value="TODAS">Todas as Equipes</option>
+                  {teams.map(t => (
+                    <option key={t} value={t}>
+                      {t}
+                    </option>
+                  ))}
+                </select>
+
+                <select
+                  value={recordGroupFilter}
+                  onChange={e => setRecordGroupFilter(e.target.value)}
+                  className="bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-2.5 py-1.5 text-xs font-semibold"
+                >
+                  <option value="TODOS">Todos os Grupos</option>
+                  {groups.map(g => (
+                    <option key={g.id} value={g.id}>
+                      {g.nome}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <button
+                onClick={() => openRegisterRecordModal()}
+                className="inline-flex items-center space-x-1.5 px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold"
+              >
+                <Plus className="w-4 h-4" />
+                <span>Registrar Operação</span>
+              </button>
+            </div>
+
+            <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-xs overflow-hidden">
+              <div className="overflow-x-auto">
+                <table className="w-full text-left border-collapse">
+                  <thead>
+                    <tr className="bg-slate-50 dark:bg-slate-800/50 text-[11px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider border-b border-slate-100 dark:border-slate-800">
+                      <th className="py-2.5 px-4">Data</th>
+                      <th className="py-2.5 px-4">Equipe</th>
+                      <th className="py-2.5 px-4">Natureza</th>
+                      <th className="py-2.5 px-4">Grupo</th>
+                      <th className="py-2.5 px-4 text-center">Qtd</th>
+                      <th className="py-2.5 px-4">Nº REDS / Obs</th>
+                      <th className="py-2.5 px-4">Registrado por</th>
+                      <th className="py-2.5 px-4 text-right">Ações</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800 text-xs">
+                    {filteredRecords.map(rec => {
+                      const nat = naturesMap.get(rec.natureza_codigo);
+                      const grp = rec.grupo_id
+                        ? groupsMap.get(rec.grupo_id)
+                        : groups.find(g => g.natureza_codigos.includes(rec.natureza_codigo));
+                      const [y, m, d] = rec.data.split('-');
+                      return (
+                        <tr key={rec.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/30">
+                          <td className="py-2.5 px-4 font-mono font-semibold whitespace-nowrap">
+                            {`${d}/${m}/${y}`}
+                          </td>
+                          <td className="py-2.5 px-4">
+                            <span className="inline-flex px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 font-mono font-bold border border-slate-200 dark:border-slate-700">
+                              {rec.equipe}
+                            </span>
+                          </td>
+                          <td className="py-2.5 px-4">
+                            <div className="font-mono font-bold text-slate-900 dark:text-white">
+                              {rec.natureza_codigo}
+                            </div>
+                            <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate max-w-xs">
+                              {nat?.descricao || '—'}
+                            </div>
+                          </td>
+                          <td className="py-2.5 px-4">
+                            {grp ? (
+                              <span className={`text-[11px] px-2 py-0.5 rounded-full font-bold border ${getGroupColorConfig(grp.cor).badge}`}>
+                                {grp.nome}
+                              </span>
+                            ) : (
+                              <span className="text-[11px] text-slate-400 italic">Sem grupo</span>
+                            )}
+                          </td>
+                          <td className="py-2.5 px-4 text-center font-black text-emerald-600 dark:text-emerald-400">
+                            {rec.quantidade}
+                          </td>
+                          <td className="py-2.5 px-4 text-[11px] text-slate-600 dark:text-slate-300">
+                            {rec.numero_reds && <div className="font-mono font-bold">REDS: {rec.numero_reds}</div>}
+                            {rec.observacoes && <div className="truncate max-w-[200px]">{rec.observacoes}</div>}
+                            {!rec.numero_reds && !rec.observacoes && '—'}
+                          </td>
+                          <td className="py-2.5 px-4 text-[11px] text-slate-500">
+                            {rec.registrado_por || '—'}
+                          </td>
+                          <td className="py-2.5 px-4 text-right">
+                            <button
+                              onClick={() => handleDeleteRecord(rec.id)}
+                              title="Excluir lançamento"
+                              className="p-1.5 rounded-lg text-slate-500 hover:text-rose-600 hover:bg-slate-100 dark:hover:bg-slate-800"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                    {filteredRecords.length === 0 && (
+                      <tr>
+                        <td colSpan={8} className="py-10 text-center text-xs text-slate-400">
+                          Nenhuma operação registrada em {MONTH_NAMES[mes - 1]}/{ano}.
+                        </td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        )}
+      </main>
+
+      {/* ===================================================================== */}
+      {/* MODAL: NATUREZA DE OPERAÇÃO */}
+      {/* ===================================================================== */}
+      {isNatureModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-xs p-4">
+          <div className="bg-white dark:bg-slate-900 rounded-2xl w-full max-w-md border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden">
+            <div className="px-5 py-4 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
+              <h3 className="text-sm font-extrabold text-slate-900 dark:text-white">
+                {editingNatureId ? 'Editar Natureza' : 'Nova Natureza de Operação'}
+              </h3>
+              <button onClick={() => setIsNatureModalOpen(false)} className="text-slate-400 hover:text-slate-600">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <form onSubmit={handleSaveNature} className="p-5 space-y-4">
+              {natureError && (
+                <div className="p-2.5 rounded-xl bg-rose-50 dark:bg-rose-950/60 border border-rose-200 dark:border-rose-800 text-xs text-rose-700 dark:text-rose-300 font-semibold">
+                  {natureError}
+                </div>
+              )}
+              <div>
+                <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
+                  Código da Operação *
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={natureForm.codigo}
+                  onChange={e => setNatureForm(p => ({ ...p, codigo: e.target.value.toUpperCase() }))}
+                  placeholder="Ex: Y15010"
+                  className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-mono uppercase focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
+                  Descrição *
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={natureForm.descricao}
+                  onChange={e => setNatureForm(p => ({ ...p, descricao: e.target.value.toUpperCase() }))}
+                  placeholder="Ex: AÇÃO / OPERAÇÃO EM ZONA RURAL"
+                  className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs uppercase focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                />
+              </div>
+              <div className="flex justify-end space-x-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setIsNatureModalOpen(false)}
+                  className="px-4 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs font-bold text-slate-700 dark:text-slate-300"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold"
+                >
+                  Salvar
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* ===================================================================== */}
+      {/* MODAL: GRUPO DE OPERAÇÕES + VINCULAR NATUREZAS */}
+      {/* ===================================================================== */}
+      {isGroupModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-xs p-4">
+          <div className="bg-white dark:bg-slate-900 rounded-2xl w-full max-w-2xl border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden max-h-[90vh] flex flex-col">
+            <div className="px-5 py-4 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
+              <h3 className="text-sm font-extrabold text-slate-900 dark:text-white">
+                {editingGroupId ? 'Editar Grupo & Naturezas Vinculadas' : 'Novo Grupo de Operações'}
+              </h3>
+              <button onClick={() => setIsGroupModalOpen(false)} className="text-slate-400 hover:text-slate-600">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <form onSubmit={handleSaveGroup} className="p-5 space-y-4 overflow-y-auto flex-1">
+              {groupError && (
+                <div className="p-2.5 rounded-xl bg-rose-50 dark:bg-rose-950/60 border border-rose-200 dark:border-rose-800 text-xs text-rose-700 dark:text-rose-300 font-semibold">
+                  {groupError}
+                </div>
+              )}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
+                    Nome do Grupo *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={groupForm.nome}
+                    onChange={e => setGroupForm(p => ({ ...p, nome: e.target.value }))}
+                    placeholder="Ex: Operações Preventivas"
+                    className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
+                    Cor de Destaque
+                  </label>
+                  <select
+                    value={groupForm.cor}
+                    onChange={e => setGroupForm(p => ({ ...p, cor: e.target.value }))}
+                    className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                  >
+                    {GROUP_COLORS.map(c => (
+                      <option key={c.key} value={c.key}>
+                        {c.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
+                  Descrição (Opcional)
+                </label>
+                <input
+                  type="text"
+                  value={groupForm.descricao}
+                  onChange={e => setGroupForm(p => ({ ...p, descricao: e.target.value }))}
+                  placeholder="Ex: Operações de prevenção e visibilidade"
+                  className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                />
+              </div>
+
+              {/* Vincular Naturezas */}
+              <div className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <label className="text-xs font-bold text-slate-700 dark:text-slate-300">
+                    Vincular Naturezas ao Grupo ({groupForm.natureza_codigos.length} selecionadas)
+                  </label>
+                </div>
+                <div className="flex items-center space-x-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-1.5">
+                  <Search className="w-3.5 h-3.5 text-slate-400" />
+                  <input
+                    type="text"
+                    value={groupNatureSearch}
+                    onChange={e => setGroupNatureSearch(e.target.value)}
+                    placeholder="Filtrar naturezas..."
+                    className="bg-transparent text-xs w-full focus:outline-none"
+                  />
+                </div>
+                <div className="border border-slate-200 dark:border-slate-700 rounded-xl max-h-56 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800">
+                  {natures
+                    .filter(n => {
+                      const q = groupNatureSearch.trim().toLowerCase();
+                      if (!q) return true;
+                      return n.codigo.toLowerCase().includes(q) || n.descricao.toLowerCase().includes(q);
+                    })
+                    .map(n => {
+                      const checked = groupForm.natureza_codigos.includes(n.codigo);
+                      return (
+                        <label
+                          key={n.id}
+                          className={`flex items-center space-x-3 px-3 py-2 text-xs cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800/50 ${
+                            checked ? 'bg-emerald-50/60 dark:bg-emerald-950/30' : ''
+                          }`}
+                        >
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={() => toggleNatureInGroupForm(n.codigo)}
+                            className="rounded border-slate-300 text-emerald-600 focus:ring-emerald-500"
+                          />
+                          <span className="font-mono font-bold text-slate-900 dark:text-white w-16 shrink-0">
+                            {n.codigo}
+                          </span>
+                          <span className="text-slate-700 dark:text-slate-300">{n.descricao}</span>
+                        </label>
+                      );
+                    })}
+                </div>
+              </div>
+
+              <div className="flex justify-end space-x-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setIsGroupModalOpen(false)}
+                  className="px-4 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs font-bold text-slate-700 dark:text-slate-300"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold"
+                >
+                  Salvar Grupo
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* ===================================================================== */}
+      {/* MODAL: ALIMENTAR METAS POR EQUIPE DENTRO DO GRUPO */}
+      {/* ===================================================================== */}
+      {goalsModalGroup && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-xs p-4">
+          <div className="bg-white dark:bg-slate-900 rounded-2xl w-full max-w-2xl border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden max-h-[90vh] flex flex-col">
+            <div className="px-5 py-4 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
+              <div>
+                <h3 className="text-sm font-extrabold text-slate-900 dark:text-white">
+                  Metas por Equipe — {goalsModalGroup.nome}
+                </h3>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                  Defina a quantidade de operações que cada equipe da escala deve realizar em {MONTH_NAMES[mes - 1]}/{ano}
+                </p>
+              </div>
+              <button onClick={() => setGoalsModalGroup(null)} className="text-slate-400 hover:text-slate-600">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <form onSubmit={handleSaveGroupGoals} className="p-5 space-y-4 overflow-y-auto flex-1">
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+                {teams.map(eq => (
+                  <div
+                    key={eq}
+                    className="flex items-center justify-between bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2"
+                  >
+                    <span className="font-mono font-extrabold text-xs text-slate-900 dark:text-white">
+                      {eq}
+                    </span>
+                    <input
+                      type="number"
+                      min={0}
+                      value={goalsDraft[eq] ?? 0}
+                      onChange={e =>
+                        setGoalsDraft(prev => ({
+                          ...prev,
+                          [eq]: Math.max(0, parseInt(e.target.value || '0', 10) || 0),
+                        }))
+                      }
+                      className="w-16 text-center px-2 py-1 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs font-bold focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                    />
+                  </div>
+                ))}
+              </div>
+
+              <div className="flex items-center justify-between pt-2 border-t border-slate-100 dark:border-slate-800">
+                <span className="text-xs text-slate-500 dark:text-slate-400">
+                  Total de metas no grupo:{' '}
+                  <strong className="text-slate-900 dark:text-white">
+                    {Object.values(goalsDraft).reduce((a, b) => a + (b || 0), 0)}
+                  </strong>
+                </span>
+                <div className="flex space-x-2">
+                  <button
+                    type="button"
+                    onClick={() => setGoalsModalGroup(null)}
+                    className="px-4 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs font-bold text-slate-700 dark:text-slate-300"
+                  >
+                    Cancelar
+                  </button>
+                  <button
+                    type="submit"
+                    className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold"
+                  >
+                    Salvar Metas
+                  </button>
+                </div>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* ===================================================================== */}
+      {/* MODAL: REGISTRAR OPERAÇÃO REALIZADA */}
+      {/* ===================================================================== */}
+      {isRecordModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-xs p-4">
+          <div className="bg-white dark:bg-slate-900 rounded-2xl w-full max-w-lg border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden">
+            <div className="px-5 py-4 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
+              <h3 className="text-sm font-extrabold text-slate-900 dark:text-white">
+                Registrar Operação Policial Realizada
+              </h3>
+              <button onClick={() => setIsRecordModalOpen(false)} className="text-slate-400 hover:text-slate-600">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <form onSubmit={handleSaveRecord} className="p-5 space-y-4">
+              {recordError && (
+                <div className="p-2.5 rounded-xl bg-rose-50 dark:bg-rose-950/60 border border-rose-200 dark:border-rose-800 text-xs text-rose-700 dark:text-rose-300 font-semibold">
+                  {recordError}
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
+                    Data *
+                  </label>
+                  <input
+                    type="date"
+                    required
+                    value={recordForm.data}
+                    onChange={e => setRecordForm(p => ({ ...p, data: e.target.value }))}
+                    className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
+                    Equipe (Escala) *
+                  </label>
+                  <select
+                    required
+                    value={recordForm.equipe}
+                    onChange={e => setRecordForm(p => ({ ...p, equipe: e.target.value }))}
+                    className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-bold focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                  >
+                    {teams.map(t => (
+                      <option key={t} value={t}>
+                        {t}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
+                  Natureza da Operação *
+                </label>
+                <select
+                  required
+                  value={recordForm.natureza_codigo}
+                  onChange={e => setRecordForm(p => ({ ...p, natureza_codigo: e.target.value, grupo_id: '' }))}
+                  className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                >
+                  {natures.map(n => (
+                    <option key={n.id} value={n.codigo}>
+                      {n.codigo} — {n.descricao}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {matchingGroupsForSelectedNature.length > 0 && (
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
+                    Grupo Contabilizado
+                  </label>
+                  <select
+                    value={
+                      recordForm.grupo_id ||
+                      (matchingGroupsForSelectedNature.length === 1 ? matchingGroupsForSelectedNature[0].id : '')
+                    }
+                    onChange={e => setRecordForm(p => ({ ...p, grupo_id: e.target.value }))}
+                    className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                  >
+                    {matchingGroupsForSelectedNature.map(g => (
+                      <option key={g.id} value={g.id}>
+                        {g.nome}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
+                    Quantidade Realizada *
+                  </label>
+                  <input
+                    type="number"
+                    min={1}
+                    required
+                    value={recordForm.quantidade}
+                    onChange={e => setRecordForm(p => ({ ...p, quantidade: Math.max(1, parseInt(e.target.value || '1', 10) || 1) }))}
+                    className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-bold focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
+                    Nº REDS / Registro (Opcional)
+                  </label>
+                  <input
+                    type="text"
+                    value={recordForm.numero_reds}
+                    onChange={e => setRecordForm(p => ({ ...p, numero_reds: e.target.value }))}
+                    placeholder="Ex: 2026-012345678-001"
+                    className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-mono focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
+                  Observações (Opcional)
+                </label>
+                <input
+                  type="text"
+                  value={recordForm.observacoes}
+                  onChange={e => setRecordForm(p => ({ ...p, observacoes: e.target.value }))}
+                  placeholder="Detalhes adicionais da operação..."
+                  className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                />
+              </div>
+
+              <div className="flex justify-end space-x-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setIsRecordModalOpen(false)}
+                  className="px-4 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs font-bold text-slate-700 dark:text-slate-300"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold"
+                >
+                  Registrar
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

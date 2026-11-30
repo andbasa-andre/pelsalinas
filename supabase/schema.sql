@@ -77,3 +77,71 @@ CREATE POLICY "Permitir upsert autenticado" ON public.escala_militares FOR ALL U
 CREATE POLICY "Permitir upsert autenticado" ON public.escala_equipes FOR ALL USING (true);
 CREATE POLICY "Permitir upsert autenticado" ON public.escala_legendas FOR ALL USING (true);
 CREATE POLICY "Permitir upsert autenticado" ON public.escalas_mensais FOR ALL USING (true);
+
+
+-- ==============================================================================
+-- MÓDULO DE CONTROLE DE OPERAÇÕES POLICIAIS
+-- ==============================================================================
+
+-- 6. Tabela de Naturezas de Operações
+CREATE TABLE IF NOT EXISTS public.operacoes_naturezas (
+  id TEXT PRIMARY KEY,
+  codigo TEXT NOT NULL UNIQUE,
+  descricao TEXT NOT NULL,
+  ativo BOOLEAN DEFAULT true,
+  created_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+-- 7. Tabela de Grupos de Operações
+CREATE TABLE IF NOT EXISTS public.operacoes_grupos (
+  id TEXT PRIMARY KEY,
+  nome TEXT NOT NULL,
+  descricao TEXT,
+  cor TEXT,
+  natureza_codigos JSONB NOT NULL DEFAULT '[]'::jsonb,
+  ativo BOOLEAN DEFAULT true,
+  created_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+-- 8. Tabela de Metas de Operações por Equipe dentro de cada Grupo
+CREATE TABLE IF NOT EXISTS public.operacoes_metas_equipes (
+  id TEXT PRIMARY KEY,
+  grupo_id TEXT NOT NULL,
+  equipe TEXT NOT NULL,
+  mes INTEGER NOT NULL,
+  ano INTEGER NOT NULL,
+  meta_quantidade INTEGER NOT NULL DEFAULT 0,
+  updated_at TIMESTAMPTZ DEFAULT NOW(),
+  UNIQUE (grupo_id, equipe, mes, ano)
+);
+
+-- 9. Tabela de Operações Policiais Realizadas
+CREATE TABLE IF NOT EXISTS public.operacoes_realizadas (
+  id TEXT PRIMARY KEY,
+  data TEXT NOT NULL,
+  mes INTEGER NOT NULL,
+  ano INTEGER NOT NULL,
+  equipe TEXT NOT NULL,
+  natureza_codigo TEXT NOT NULL,
+  grupo_id TEXT,
+  quantidade INTEGER NOT NULL DEFAULT 1,
+  numero_reds TEXT,
+  observacoes TEXT,
+  registrado_por TEXT,
+  created_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+ALTER TABLE public.operacoes_naturezas ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.operacoes_grupos ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.operacoes_metas_equipes ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.operacoes_realizadas ENABLE ROW LEVEL SECURITY;
+
+CREATE POLICY "Permitir leitura para todos" ON public.operacoes_naturezas FOR SELECT USING (true);
+CREATE POLICY "Permitir leitura para todos" ON public.operacoes_grupos FOR SELECT USING (true);
+CREATE POLICY "Permitir leitura para todos" ON public.operacoes_metas_equipes FOR SELECT USING (true);
+CREATE POLICY "Permitir leitura para todos" ON public.operacoes_realizadas FOR SELECT USING (true);
+
+CREATE POLICY "Permitir upsert autenticado" ON public.operacoes_naturezas FOR ALL USING (true);
+CREATE POLICY "Permitir upsert autenticado" ON public.operacoes_grupos FOR ALL USING (true);
+CREATE POLICY "Permitir upsert autenticado" ON public.operacoes_metas_equipes FOR ALL USING (true);
+CREATE POLICY "Permitir upsert autenticado" ON public.operacoes_realizadas FOR ALL USING (true);
