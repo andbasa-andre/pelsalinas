@@ -433,6 +433,62 @@ class OperationsStorageService {
     }
   }
 
+  /** Define as metas por natureza para várias equipes ao mesmo tempo dentro de um grupo */
+  setMultipleTeamsNatureGoals(
+    grupoId: string,
+    equipes: string[],
+    mes: number,
+    ano: number,
+    byNature: Record<string, number>
+  ): void {
+    const teamSet = new Set(equipes);
+    const otherGoals = this.getGoals().filter(
+      g => !(g.grupo_id === grupoId && g.mes === mes && g.ano === ano && teamSet.has(g.equipe))
+    );
+    const newGoals: OperationGroupTeamGoal[] = [];
+    const nowIso = new Date().toISOString();
+
+    equipes.forEach(equipe => {
+      Object.entries(byNature).forEach(([natCode, qty]) => {
+        const cleanQty = Math.max(0, Math.floor(qty || 0));
+        if (cleanQty > 0) {
+          newGoals.push({
+            id: `goal-${grupoId}-${equipe}-${natCode}-${mes}-${ano}`,
+            grupo_id: grupoId,
+            equipe,
+            natureza_codigo: natCode,
+            mes,
+            ano,
+            meta_quantidade: cleanQty,
+            updated_at: nowIso,
+          });
+        }
+      });
+    });
+
+    this.goalsCache = [...otherGoals, ...newGoals];
+
+    if (supabase) {
+      const client = supabase;
+      Promise.resolve(
+        client
+          .from('operacoes_metas_equipes')
+          .delete()
+          .eq('grupo_id', grupoId)
+          .eq('mes', mes)
+          .eq('ano', ano)
+          .in('equipe', equipes)
+          .then(() => {
+            if (newGoals.length > 0) {
+              return client.from('operacoes_metas_equipes').upsert(newGoals);
+            }
+          })
+      ).catch(console.error);
+    } else if (this.isBrowser()) {
+      localStorage.setItem(OP_STORAGE_KEYS.GOALS, JSON.stringify(this.goalsCache));
+    }
+  }
+
   copyGoalsFromPreviousMonth(mes: number, ano: number): number {
     const prevMes = mes === 1 ? 12 : mes - 1;
     const prevAno = mes === 1 ? ano - 1 : ano;

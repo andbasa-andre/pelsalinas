@@ -160,10 +160,7 @@ export default function OperacoesPage() {
   const [groupNatureSearch, setGroupNatureSearch] = useState('');
   const [groupError, setGroupError] = useState<string | null>(null);
 
-  // Modals: Metas por Equipe no Grupo
-  const [goalsModalGroup, setGoalsModalGroup] = useState<OperationGroup | null>(null);
-  const [goalsDraft, setGoalsDraft] = useState<Record<string, Record<string, number>>>({});
-  const [goalsModalTeamSearch, setGoalsModalTeamSearch] = useState<string>('');
+  // Expansão de detalhes por natureza no painel
   const [expandedTeamRows, setExpandedTeamRows] = useState<Record<string, boolean>>({});
 
   // Modals: Registrar Operação Realizada
@@ -179,12 +176,13 @@ export default function OperacoesPage() {
   });
   const [recordError, setRecordError] = useState<string | null>(null);
 
-  // Modals: Agendar / Replicar Operação (Cronograma)
+  // Modals: Distribuição de Metas & Cronograma (Unificado)
   const [isScheduleModalOpen, setIsScheduleModalOpen] = useState(false);
   const [scheduleForm, setScheduleForm] = useState<{
     grupo_id: string;
-    equipe: string;
-    natureza_codigo: string;
+    selectedTeams: string[];
+    natureQuantities: Record<string, number>;
+    agendarDias: boolean;
     horario_inicio: string;
     horario_fim: string;
     observacoes: string;
@@ -192,8 +190,9 @@ export default function OperacoesPage() {
     selectedWeekdays: number[];
   }>({
     grupo_id: '',
-    equipe: '',
-    natureza_codigo: '',
+    selectedTeams: [],
+    natureQuantities: {},
+    agendarDias: false,
     horario_inicio: '18:00',
     horario_fim: '',
     observacoes: '',
@@ -457,31 +456,6 @@ export default function OperacoesPage() {
     loadData();
   };
 
-  // ==========================================
-  // HANDLERS: METAS POR EQUIPE NO GRUPO
-  // ==========================================
-  const openGoalsModal = (g: OperationGroup) => {
-    const draft: Record<string, Record<string, number>> = {};
-    teams.forEach(eq => {
-      draft[eq] = {};
-      g.natureza_codigos.forEach(code => {
-        draft[eq][code] = getTeamNatureGoal(g.id, eq, code);
-      });
-    });
-    setGoalsDraft(draft);
-    setGoalsModalTeamSearch('');
-    setGoalsModalGroup(g);
-  };
-
-  const handleSaveGroupGoals = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!goalsModalGroup) return;
-    operationsStorage.saveGroupMatrixGoals(goalsModalGroup.id, mes, ano, goalsDraft);
-    showToast(`Metas por operação do grupo "${goalsModalGroup.nome}" salvas para ${MONTH_NAMES[mes - 1]}/${ano}!`);
-    setGoalsModalGroup(null);
-    loadData();
-  };
-
   const handleCopyPrevMonthGoals = () => {
     const count = operationsStorage.copyGoalsFromPreviousMonth(mes, ano);
     if (count > 0) {
@@ -576,20 +550,27 @@ export default function OperacoesPage() {
     return result;
   };
 
+  const buildNatureQuantitiesForGroup = (grpId: string, eq?: string): Record<string, number> => {
+    const grp = groupsMap.get(grpId);
+    const map: Record<string, number> = {};
+    (grp?.natureza_codigos || []).forEach(code => {
+      map[code] = eq ? getTeamNatureGoal(grpId, eq, code) : 0;
+    });
+    return map;
+  };
+
   const openScheduleModal = (preselectedGroupId?: string) => {
     const grp = preselectedGroupId ? groupsMap.get(preselectedGroupId) : groups[0];
-    const firstNat =
-      grp && grp.natureza_codigos.length > 0
-        ? grp.natureza_codigos[0]
-        : natures[0]?.codigo || '';
+    const grpId = grp?.id || '';
     const defaultDate = `${ano}-${String(mes).padStart(2, '0')}-${String(
       Math.min(now.getDate(), daysInSelectedMonth)
     ).padStart(2, '0')}`;
 
     setScheduleForm({
-      grupo_id: grp?.id || '',
-      equipe: teams[0] || '',
-      natureza_codigo: firstNat,
+      grupo_id: grpId,
+      selectedTeams: [],
+      natureQuantities: buildNatureQuantitiesForGroup(grpId),
+      agendarDias: false,
       horario_inicio: '18:00',
       horario_fim: '',
       observacoes: '',
@@ -598,6 +579,35 @@ export default function OperacoesPage() {
     });
     setScheduleError(null);
     setIsScheduleModalOpen(true);
+  };
+
+  const handleChangeScheduleGroup = (grpId: string) => {
+    setScheduleForm(prev => ({
+      ...prev,
+      grupo_id: grpId,
+      natureQuantities: buildNatureQuantitiesForGroup(
+        grpId,
+        prev.selectedTeams.length === 1 ? prev.selectedTeams[0] : undefined
+      ),
+    }));
+  };
+
+  const toggleTeamInScheduleForm = (eq: string) => {
+    setScheduleForm(prev => {
+      const exists = prev.selectedTeams.includes(eq);
+      const nextTeams = exists
+        ? prev.selectedTeams.filter(t => t !== eq)
+        : [...prev.selectedTeams, eq];
+      const nextQuantities =
+        nextTeams.length === 1 && Object.values(prev.natureQuantities).every(v => !v)
+          ? buildNatureQuantitiesForGroup(prev.grupo_id, nextTeams[0])
+          : prev.natureQuantities;
+      return {
+        ...prev,
+        selectedTeams: nextTeams,
+        natureQuantities: nextQuantities,
+      };
+    });
   };
 
   const toggleScheduleDate = (dateStr: string) => {
@@ -644,31 +654,68 @@ export default function OperacoesPage() {
 
   const handleSaveSchedules = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!scheduleForm.grupo_id || !scheduleForm.equipe || !scheduleForm.natureza_codigo) {
-      setScheduleError('Selecione o grupo, a equipe e a natureza da operação.');
+    if (!scheduleForm.grupo_id) {
+      setScheduleError('Selecione o grupo de operações.');
       return;
     }
-    if (scheduleForm.selectedDates.length === 0) {
-      setScheduleError('Selecione pelo menos um dia do mês para agendar.');
-      return;
-    }
-    if (!scheduleForm.horario_inicio) {
-      setScheduleError('Informe o horário de início.');
+    if (scheduleForm.selectedTeams.length === 0) {
+      setScheduleError('Selecione pelo menos uma equipe da escala.');
       return;
     }
 
-    const items = scheduleForm.selectedDates.map(dateStr => ({
-      grupo_id: scheduleForm.grupo_id,
-      equipe: scheduleForm.equipe,
-      natureza_codigo: scheduleForm.natureza_codigo,
-      data: dateStr,
-      horario_inicio: scheduleForm.horario_inicio,
-      horario_fim: scheduleForm.horario_fim || undefined,
-      observacoes: scheduleForm.observacoes.trim() || undefined,
-    }));
+    const activeNatures = Object.entries(scheduleForm.natureQuantities).filter(([, qty]) => qty > 0);
+    if (activeNatures.length === 0) {
+      setScheduleError('Informe a quantidade (maior que 0) para pelo menos uma natureza do grupo.');
+      return;
+    }
 
-    operationsStorage.addScheduleBatch(items);
-    showToast(`${items.length} operação(ões) agendada(s) no cronograma!`);
+    if (scheduleForm.agendarDias) {
+      if (scheduleForm.selectedDates.length === 0) {
+        setScheduleError('Selecione pelo menos um dia do mês para agendar.');
+        return;
+      }
+      if (!scheduleForm.horario_inicio) {
+        setScheduleError('Informe o horário de início.');
+        return;
+      }
+    }
+
+    // 1. Sempre salva as metas mensais para todas as equipes selecionadas
+    operationsStorage.setMultipleTeamsNatureGoals(
+      scheduleForm.grupo_id,
+      scheduleForm.selectedTeams,
+      mes,
+      ano,
+      scheduleForm.natureQuantities
+    );
+
+    // 2. Se optou por agendar dias e horários, cria os registros no cronograma
+    if (scheduleForm.agendarDias) {
+      const items: Omit<OperationScheduleItem, 'id' | 'mes' | 'ano' | 'created_at' | 'status'>[] = [];
+      scheduleForm.selectedTeams.forEach(eq => {
+        activeNatures.forEach(([natCode]) => {
+          scheduleForm.selectedDates.forEach(dateStr => {
+            items.push({
+              grupo_id: scheduleForm.grupo_id,
+              equipe: eq,
+              natureza_codigo: natCode,
+              data: dateStr,
+              horario_inicio: scheduleForm.horario_inicio,
+              horario_fim: scheduleForm.horario_fim || undefined,
+              observacoes: scheduleForm.observacoes.trim() || undefined,
+            });
+          });
+        });
+      });
+
+      operationsStorage.addScheduleBatch(items);
+      showToast(
+        `Metas definidas para ${scheduleForm.selectedTeams.length} equipe(s) e ${items.length} agendamento(s) criado(s)!`
+      );
+    } else {
+      showToast(`Metas mensais definidas para ${scheduleForm.selectedTeams.length} equipe(s)!`);
+    }
+
     setIsScheduleModalOpen(false);
     loadData();
   };
@@ -1177,11 +1224,11 @@ export default function OperacoesPage() {
 
                           <div className="flex flex-wrap items-center gap-2">
                             <button
-                              onClick={() => openGoalsModal(grp)}
-                              className="inline-flex items-center space-x-1.5 px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 text-xs font-bold transition-colors"
+                              onClick={() => openScheduleModal(grp.id)}
+                              className="inline-flex items-center space-x-1.5 px-3 py-1.5 rounded-xl bg-sky-50 dark:bg-sky-950/60 hover:bg-sky-100 dark:hover:bg-sky-900/60 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-800 text-xs font-bold transition-colors"
                             >
-                              <Users className="w-3.5 h-3.5" />
-                              <span>Alimentar Metas por Equipe</span>
+                              <CalendarDays className="w-3.5 h-3.5" />
+                              <span>Distribuir Metas / Cronograma</span>
                             </button>
                             <button
                               onClick={() => openRegisterRecordModal(grp.id)}
@@ -1198,10 +1245,10 @@ export default function OperacoesPage() {
                           <div className="p-5 text-center text-xs text-slate-500 dark:text-slate-400">
                             Nenhuma equipe com meta definida neste grupo para {MONTH_NAMES[mes - 1]}/{ano}.{' '}
                             <button
-                              onClick={() => openGoalsModal(grp)}
+                              onClick={() => openScheduleModal(grp.id)}
                               className="text-emerald-600 dark:text-emerald-400 font-bold hover:underline"
                             >
-                              Clique aqui para alimentar as metas das equipes.
+                              Clique aqui para distribuir as metas e cronograma das equipes.
                             </button>
                           </div>
                         ) : (
@@ -1524,11 +1571,11 @@ export default function OperacoesPage() {
                               Metas por Equipe ({MONTH_NAMES[mes - 1]}/{ano})
                             </span>
                             <button
-                              onClick={() => openGoalsModal(grp)}
+                              onClick={() => openScheduleModal(grp.id)}
                               className="text-[11px] font-bold text-sky-600 dark:text-sky-400 hover:underline inline-flex items-center gap-1"
                             >
-                              <Target className="w-3 h-3" />
-                              <span>Alimentar Metas</span>
+                              <CalendarDays className="w-3 h-3" />
+                              <span>Distribuir Metas / Cronograma</span>
                             </button>
                           </div>
                           {activeTeamGoals.length === 0 ? (
@@ -2220,199 +2267,6 @@ export default function OperacoesPage() {
       )}
 
       {/* ===================================================================== */}
-      {/* MODAL: ALIMENTAR METAS POR EQUIPE E OPERAÇÃO DENTRO DO GRUPO */}
-      {/* ===================================================================== */}
-      {goalsModalGroup && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-xs p-3 sm:p-4">
-          <div className="bg-white dark:bg-slate-900 rounded-2xl w-full max-w-6xl border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden max-h-[92vh] flex flex-col">
-            <div className="px-5 py-4 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
-              <div>
-                <h3 className="text-sm font-extrabold text-slate-900 dark:text-white">
-                  Distribuição de Metas por Operação — {goalsModalGroup.nome}
-                </h3>
-                <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                  Informe quantas operações de cada natureza cada equipe da escala deve realizar em {MONTH_NAMES[mes - 1]}/{ano}
-                </p>
-              </div>
-              <button onClick={() => setGoalsModalGroup(null)} className="text-slate-400 hover:text-slate-600">
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-            <form onSubmit={handleSaveGroupGoals} className="p-5 space-y-4 overflow-hidden flex flex-col flex-1">
-              {goalsModalGroup.natureza_codigos.length === 0 ? (
-                <div className="p-6 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 text-center space-y-2">
-                  <AlertCircle className="w-6 h-6 text-amber-500 mx-auto" />
-                  <p className="text-xs font-bold text-amber-800 dark:text-amber-300">
-                    Este grupo ainda não possui naturezas vinculadas.
-                  </p>
-                  <p className="text-[11px] text-amber-700 dark:text-amber-400">
-                    Feche este modal e clique em &quot;Vincular / Alterar&quot; no grupo para escolher as operações primeiro.
-                  </p>
-                </div>
-              ) : (
-                <>
-                  <div className="flex items-center space-x-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-1.5 max-w-xs">
-                    <Search className="w-3.5 h-3.5 text-slate-400" />
-                    <input
-                      type="text"
-                      value={goalsModalTeamSearch}
-                      onChange={e => setGoalsModalTeamSearch(e.target.value)}
-                      placeholder="Filtrar equipe (ex: EA1, PR1)..."
-                      className="bg-transparent text-xs w-full focus:outline-none"
-                    />
-                  </div>
-
-                  <div className="border border-slate-200 dark:border-slate-700 rounded-xl overflow-auto flex-1">
-                    <table className="w-full text-left border-collapse text-xs">
-                      <thead className="sticky top-0 z-20 bg-slate-100 dark:bg-slate-800 text-[11px] font-bold text-slate-600 dark:text-slate-300 border-b border-slate-200 dark:border-slate-700">
-                        <tr>
-                          <th className="py-2.5 px-3 sticky left-0 z-30 bg-slate-100 dark:bg-slate-800 border-r border-slate-200 dark:border-slate-700 min-w-[90px]">
-                            Equipe
-                          </th>
-                          {goalsModalGroup.natureza_codigos.map(code => {
-                            const nat = naturesMap.get(code);
-                            return (
-                              <th
-                                key={code}
-                                title={nat?.descricao || code}
-                                className="py-2 px-2 text-center min-w-[110px] border-r border-slate-200/70 dark:border-slate-700/70"
-                              >
-                                <div className="font-mono font-extrabold text-slate-900 dark:text-white">
-                                  {code}
-                                </div>
-                                <div className="text-[10px] font-normal text-slate-500 dark:text-slate-400 truncate max-w-[105px] mx-auto">
-                                  {nat?.descricao || ''}
-                                </div>
-                              </th>
-                            );
-                          })}
-                          <th className="py-2.5 px-3 text-center sticky right-0 z-30 bg-slate-100 dark:bg-slate-800 border-l border-slate-200 dark:border-slate-700 min-w-[75px]">
-                            Total
-                          </th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                        {teams
-                          .filter(eq =>
-                            !goalsModalTeamSearch.trim() ||
-                            eq.toLowerCase().includes(goalsModalTeamSearch.trim().toLowerCase())
-                          )
-                          .map(eq => {
-                            const rowTotal = goalsModalGroup.natureza_codigos.reduce(
-                              (sum, code) => sum + (goalsDraft[eq]?.[code] || 0),
-                              0
-                            );
-                            return (
-                              <tr key={eq} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
-                                <td className="py-2 px-3 sticky left-0 z-10 bg-white dark:bg-slate-900 border-r border-slate-200 dark:border-slate-700 font-mono font-extrabold text-slate-900 dark:text-white">
-                                  {eq}
-                                </td>
-                                {goalsModalGroup.natureza_codigos.map(code => (
-                                  <td
-                                    key={code}
-                                    className="py-1.5 px-2 text-center border-r border-slate-100 dark:border-slate-800"
-                                  >
-                                    <input
-                                      type="number"
-                                      min={0}
-                                      value={goalsDraft[eq]?.[code] ?? 0}
-                                      onChange={e => {
-                                        const val = Math.max(0, parseInt(e.target.value || '0', 10) || 0);
-                                        setGoalsDraft(prev => ({
-                                          ...prev,
-                                          [eq]: {
-                                            ...(prev[eq] || {}),
-                                            [code]: val,
-                                          },
-                                        }));
-                                      }}
-                                      className="w-16 text-center px-1.5 py-1 rounded-lg bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-bold focus:outline-none focus:ring-2 focus:ring-emerald-500"
-                                    />
-                                  </td>
-                                ))}
-                                <td className="py-2 px-3 text-center sticky right-0 z-10 bg-white dark:bg-slate-900 border-l border-slate-200 dark:border-slate-700 font-black text-emerald-600 dark:text-emerald-400">
-                                  {rowTotal}
-                                </td>
-                              </tr>
-                            );
-                          })}
-                      </tbody>
-                      <tfoot className="sticky bottom-0 z-20 bg-slate-100 dark:bg-slate-800 border-t border-slate-200 dark:border-slate-700 font-extrabold text-xs">
-                        <tr>
-                          <td className="py-2 px-3 sticky left-0 z-30 bg-slate-100 dark:bg-slate-800 border-r border-slate-200 dark:border-slate-700">
-                            Total
-                          </td>
-                          {goalsModalGroup.natureza_codigos.map(code => {
-                            const colTotal = teams.reduce(
-                              (sum, eq) => sum + (goalsDraft[eq]?.[code] || 0),
-                              0
-                            );
-                            return (
-                              <td
-                                key={code}
-                                className="py-2 px-2 text-center border-r border-slate-200/70 dark:border-slate-700/70 text-slate-800 dark:text-slate-100"
-                              >
-                                {colTotal}
-                              </td>
-                            );
-                          })}
-                          <td className="py-2 px-3 text-center sticky right-0 z-30 bg-slate-100 dark:bg-slate-800 border-l border-slate-200 dark:border-slate-700 text-emerald-600 dark:text-emerald-400">
-                            {teams.reduce(
-                              (sum, eq) =>
-                                sum +
-                                goalsModalGroup.natureza_codigos.reduce(
-                                  (s, code) => s + (goalsDraft[eq]?.[code] || 0),
-                                  0
-                                ),
-                              0
-                            )}
-                          </td>
-                        </tr>
-                      </tfoot>
-                    </table>
-                  </div>
-                </>
-              )}
-
-              <div className="flex items-center justify-between pt-2 border-t border-slate-100 dark:border-slate-800">
-                <span className="text-xs text-slate-500 dark:text-slate-400">
-                  Total de metas no grupo:{' '}
-                  <strong className="text-slate-900 dark:text-white">
-                    {teams.reduce(
-                      (sum, eq) =>
-                        sum +
-                        goalsModalGroup.natureza_codigos.reduce(
-                          (s, code) => s + (goalsDraft[eq]?.[code] || 0),
-                          0
-                        ),
-                      0
-                    )}
-                  </strong>
-                </span>
-                <div className="flex space-x-2">
-                  <button
-                    type="button"
-                    onClick={() => setGoalsModalGroup(null)}
-                    className="px-4 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs font-bold text-slate-700 dark:text-slate-300"
-                  >
-                    Cancelar
-                  </button>
-                  {goalsModalGroup.natureza_codigos.length > 0 && (
-                    <button
-                      type="submit"
-                      className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold"
-                    >
-                      Salvar Metas
-                    </button>
-                  )}
-                </div>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {/* ===================================================================== */}
       {/* MODAL: REGISTRAR OPERAÇÃO REALIZADA */}
       {/* ===================================================================== */}
       {isRecordModalOpen && (
@@ -2567,18 +2421,18 @@ export default function OperacoesPage() {
       )}
 
       {/* ===================================================================== */}
-      {/* MODAL: AGENDAR / REPLICAR OPERAÇÃO (DIA E HORÁRIO) */}
+      {/* MODAL UNIFICADO: DISTRIBUIÇÃO DE METAS & CRONOGRAMA */}
       {/* ===================================================================== */}
       {isScheduleModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-xs p-3 sm:p-4">
-          <div className="bg-white dark:bg-slate-900 rounded-2xl w-full max-w-2xl border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden max-h-[92vh] flex flex-col">
+          <div className="bg-white dark:bg-slate-900 rounded-2xl w-full max-w-3xl border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden max-h-[92vh] flex flex-col">
             <div className="px-5 py-4 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
               <div>
                 <h3 className="text-sm font-extrabold text-slate-900 dark:text-white">
-                  Agendar / Replicar Operação — {MONTH_NAMES[mes - 1]}/{ano}
+                  Distribuir Metas &amp; Cronograma — {MONTH_NAMES[mes - 1]}/{ano}
                 </h3>
                 <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                  Escolha a operação, equipe, horário e selecione os dias ou replique automaticamente pelos dias da semana
+                  1) Escolha o grupo · 2) Selecione uma ou mais equipes · 3) Defina as quantidades por natureza · 4) Escolha se deseja agendar dias/horários
                 </p>
               </div>
               <button onClick={() => setIsScheduleModalOpen(false)} className="text-slate-400 hover:text-slate-600">
@@ -2586,241 +2440,334 @@ export default function OperacoesPage() {
               </button>
             </div>
 
-            <form onSubmit={handleSaveSchedules} className="p-5 space-y-4 overflow-y-auto flex-1">
+            <form onSubmit={handleSaveSchedules} className="p-5 space-y-5 overflow-y-auto flex-1">
               {scheduleError && (
                 <div className="p-2.5 rounded-xl bg-rose-50 dark:bg-rose-950/60 border border-rose-200 dark:border-rose-800 text-xs text-rose-700 dark:text-rose-300 font-semibold">
                   {scheduleError}
                 </div>
               )}
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
-                    Grupo de Operações *
-                  </label>
-                  <select
-                    required
-                    value={scheduleForm.grupo_id}
-                    onChange={e => {
-                      const gid = e.target.value;
-                      const grp = groupsMap.get(gid);
-                      const firstNat =
-                        grp && grp.natureza_codigos.length > 0
-                          ? grp.natureza_codigos[0]
-                          : natures[0]?.codigo || '';
-                      setScheduleForm(p => ({ ...p, grupo_id: gid, natureza_codigo: firstNat }));
-                    }}
-                    className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-sky-500"
-                  >
-                    {groups.length === 0 && <option value="">Nenhum grupo cadastrado</option>}
-                    {groups.map(g => (
-                      <option key={g.id} value={g.id}>
-                        {g.nome}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
-                    Equipe (Escala) *
-                  </label>
-                  <select
-                    required
-                    value={scheduleForm.equipe}
-                    onChange={e => setScheduleForm(p => ({ ...p, equipe: e.target.value }))}
-                    className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-bold focus:outline-none focus:ring-2 focus:ring-sky-500"
-                  >
-                    {teams.map(t => (
-                      <option key={t} value={t}>
-                        {t}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-
+              {/* PASSO 1: GRUPO DE OPERAÇÕES */}
               <div>
-                <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
-                  Natureza da Operação *
+                <label className="block text-xs font-extrabold text-slate-800 dark:text-slate-100 mb-1.5">
+                  1. Grupo de Operações *
                 </label>
                 <select
                   required
-                  value={scheduleForm.natureza_codigo}
-                  onChange={e => setScheduleForm(p => ({ ...p, natureza_codigo: e.target.value }))}
-                  className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs focus:outline-none focus:ring-2 focus:ring-sky-500"
+                  value={scheduleForm.grupo_id}
+                  onChange={e => handleChangeScheduleGroup(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-bold focus:outline-none focus:ring-2 focus:ring-sky-500"
                 >
-                  {(groupsMap.get(scheduleForm.grupo_id)?.natureza_codigos.length
-                    ? natures.filter(n =>
-                        groupsMap.get(scheduleForm.grupo_id)?.natureza_codigos.includes(n.codigo)
-                      )
-                    : natures
-                  ).map(n => (
-                    <option key={n.id} value={n.codigo}>
-                      {n.codigo} — {n.descricao}
+                  {groups.length === 0 && <option value="">Nenhum grupo cadastrado</option>}
+                  {groups.map(g => (
+                    <option key={g.id} value={g.id}>
+                      {g.nome} ({g.natureza_codigos.length} naturezas)
                     </option>
                   ))}
                 </select>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
-                    Horário Início *
+              {/* PASSO 2: SELEÇÃO MÚLTIPLA DE EQUIPES */}
+              <div>
+                <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5">
+                  <label className="text-xs font-extrabold text-slate-800 dark:text-slate-100">
+                    2. Equipes da Escala ({scheduleForm.selectedTeams.length} selecionada(s)) *
                   </label>
-                  <input
-                    type="time"
-                    required
-                    value={scheduleForm.horario_inicio}
-                    onChange={e => setScheduleForm(p => ({ ...p, horario_inicio: e.target.value }))}
-                    className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-mono font-bold focus:outline-none focus:ring-2 focus:ring-sky-500"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
-                    Horário Fim (Opcional)
-                  </label>
-                  <input
-                    type="time"
-                    value={scheduleForm.horario_fim}
-                    onChange={e => setScheduleForm(p => ({ ...p, horario_fim: e.target.value }))}
-                    className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-mono focus:outline-none focus:ring-2 focus:ring-sky-500"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
-                    Observações / Local
-                  </label>
-                  <input
-                    type="text"
-                    value={scheduleForm.observacoes}
-                    onChange={e => setScheduleForm(p => ({ ...p, observacoes: e.target.value }))}
-                    placeholder="Ex: Centro / Zona Rural"
-                    className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs focus:outline-none focus:ring-2 focus:ring-sky-500"
-                  />
-                </div>
-              </div>
-
-              {/* Atalhos de Replicação + Dias da Semana */}
-              <div className="space-y-2.5 p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-xs font-extrabold text-slate-800 dark:text-slate-100">
-                    Replicar Automaticamente em {MONTH_NAMES[mes - 1]}/{ano}:
-                  </span>
-                  <div className="flex flex-wrap gap-1.5">
+                  <div className="flex items-center space-x-2">
                     <button
                       type="button"
-                      onClick={() => applySchedulePreset('FRIDAYS')}
-                      className="px-2.5 py-1 rounded-lg bg-sky-100 hover:bg-sky-200 text-sky-800 dark:bg-sky-950 dark:text-sky-300 text-[11px] font-bold"
+                      onClick={() => setScheduleForm(p => ({ ...p, selectedTeams: [...teams] }))}
+                      className="text-[11px] font-bold text-sky-600 dark:text-sky-400 hover:underline"
                     >
-                      Todas as Sextas
+                      Selecionar Todas
                     </button>
+                    <span className="text-slate-300 dark:text-slate-700">|</span>
                     <button
                       type="button"
-                      onClick={() => applySchedulePreset('WEEKENDS')}
-                      className="px-2.5 py-1 rounded-lg bg-indigo-100 hover:bg-indigo-200 text-indigo-800 dark:bg-indigo-950 dark:text-indigo-300 text-[11px] font-bold"
-                    >
-                      Finais de Semana
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => applySchedulePreset('CLEAR')}
-                      className="px-2.5 py-1 rounded-lg bg-slate-200 hover:bg-slate-300 text-slate-700 dark:bg-slate-700 dark:text-slate-200 text-[11px] font-bold"
+                      onClick={() => setScheduleForm(p => ({ ...p, selectedTeams: [] }))}
+                      className="text-[11px] font-bold text-slate-500 hover:underline"
                     >
                       Limpar
                     </button>
                   </div>
                 </div>
-
-                {/* Checkboxes por Dia da Semana */}
-                <div className="grid grid-cols-7 gap-1.5">
-                  {WEEKDAY_LABELS.map((label, wd) => {
-                    const active = scheduleForm.selectedWeekdays.includes(wd);
+                <div className="flex flex-wrap gap-1.5 p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700">
+                  {teams.map(eq => {
+                    const selected = scheduleForm.selectedTeams.includes(eq);
                     return (
                       <button
-                        key={label}
+                        key={eq}
                         type="button"
-                        onClick={() => toggleScheduleWeekday(wd)}
-                        className={`py-1.5 rounded-lg text-[11px] font-bold border transition-colors ${
-                          active
-                            ? 'bg-sky-600 text-white border-sky-600'
-                            : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800'
+                        onClick={() => toggleTeamInScheduleForm(eq)}
+                        className={`px-3 py-1.5 rounded-lg font-mono text-xs font-bold border transition-colors ${
+                          selected
+                            ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
+                            : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800'
                         }`}
                       >
-                        {label}
+                        {eq}
                       </button>
                     );
                   })}
                 </div>
+              </div>
 
-                {/* Mini-Calendário Clicável do Mês */}
-                <div className="pt-2">
-                  <div className="grid grid-cols-7 gap-1 text-center text-[10px] font-bold text-slate-400 mb-1">
-                    {WEEKDAY_LABELS.map(l => (
-                      <div key={l}>{l}</div>
-                    ))}
+              {/* PASSO 3: QUANTIDADE DE CADA NATUREZA DO GRUPO */}
+              <div>
+                <label className="block text-xs font-extrabold text-slate-800 dark:text-slate-100 mb-1.5">
+                  3. Quantidade de cada Natureza que {scheduleForm.selectedTeams.length > 1 ? 'cada equipe selecionada' : 'a equipe'} irá realizar *
+                </label>
+                {(groupsMap.get(scheduleForm.grupo_id)?.natureza_codigos.length || 0) === 0 ? (
+                  <div className="p-4 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 text-xs text-amber-800 dark:text-amber-300">
+                    Este grupo não possui naturezas vinculadas. Vincule as naturezas na aba &quot;Grupos &amp; Vínculos&quot; primeiro.
                   </div>
-                  <div className="grid grid-cols-7 gap-1">
-                    {Array.from({ length: firstWeekdayOfMonth }).map((_, idx) => (
-                      <div key={`empty-${idx}`} />
-                    ))}
-                    {Array.from({ length: daysInSelectedMonth }).map((_, idx) => {
-                      const day = idx + 1;
-                      const dateStr = `${ano}-${String(mes).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
-                      const selected = scheduleForm.selectedDates.includes(dateStr);
+                ) : (
+                  <div className="border border-slate-200 dark:border-slate-700 rounded-xl divide-y divide-slate-100 dark:divide-slate-800 max-h-56 overflow-y-auto">
+                    {groupsMap.get(scheduleForm.grupo_id)?.natureza_codigos.map(code => {
+                      const nat = naturesMap.get(code);
+                      const qty = scheduleForm.natureQuantities[code] ?? 0;
                       return (
-                        <button
-                          key={dateStr}
-                          type="button"
-                          onClick={() => toggleScheduleDate(dateStr)}
-                          className={`py-1.5 rounded-lg text-xs font-bold border transition-colors ${
-                            selected
-                              ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
-                              : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800'
+                        <div
+                          key={code}
+                          className={`flex items-center justify-between gap-3 px-3.5 py-2 text-xs ${
+                            qty > 0 ? 'bg-emerald-50/50 dark:bg-emerald-950/20' : ''
                           }`}
                         >
-                          {day}
-                        </button>
+                          <div className="min-w-0">
+                            <span className="font-mono font-extrabold text-slate-900 dark:text-white mr-2">
+                              {code}
+                            </span>
+                            <span className="text-slate-600 dark:text-slate-300">
+                              {nat?.descricao || code}
+                            </span>
+                          </div>
+                          <input
+                            type="number"
+                            min={0}
+                            value={qty}
+                            onChange={e => {
+                              const val = Math.max(0, parseInt(e.target.value || '0', 10) || 0);
+                              setScheduleForm(prev => ({
+                                ...prev,
+                                natureQuantities: {
+                                  ...prev.natureQuantities,
+                                  [code]: val,
+                                },
+                              }));
+                            }}
+                            className="w-20 shrink-0 text-center px-2 py-1 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs font-extrabold focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                          />
+                        </div>
                       );
                     })}
                   </div>
-                </div>
-
-                <div className="text-[11px] text-slate-600 dark:text-slate-300 font-semibold pt-1">
-                  {scheduleForm.selectedDates.length === 0 ? (
-                    <span className="text-amber-600 dark:text-amber-400">
-                      Nenhum dia selecionado. Clique nos dias acima ou use um atalho.
-                    </span>
-                  ) : (
-                    <span>
-                      <strong className="text-emerald-600 dark:text-emerald-400">
-                        {scheduleForm.selectedDates.length} dia(s)
-                      </strong>{' '}
-                      selecionado(s):{' '}
-                      <span className="font-mono">
-                        {scheduleForm.selectedDates
-                          .map(d => `${d.slice(8, 10)}/${d.slice(5, 7)}`)
-                          .join(', ')}
-                      </span>
-                    </span>
-                  )}
-                </div>
+                )}
               </div>
 
-              <div className="flex justify-end space-x-2 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setIsScheduleModalOpen(false)}
-                  className="px-4 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs font-bold text-slate-700 dark:text-slate-300"
-                >
-                  Cancelar
-                </button>
-                <button
-                  type="submit"
-                  className="px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-bold"
-                >
-                  Agendar {scheduleForm.selectedDates.length > 0 ? `(${scheduleForm.selectedDates.length})` : ''}
-                </button>
+              {/* PASSO 4: AGENDAR DIAS OU APENAS DEFINIR QUANTIDADE */}
+              <div className="space-y-3">
+                <label className="block text-xs font-extrabold text-slate-800 dark:text-slate-100">
+                  4. Deseja agendar os dias e horários ou apenas definir a quantidade para o mês?
+                </label>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => setScheduleForm(p => ({ ...p, agendarDias: false }))}
+                    className={`p-3 rounded-xl border text-left transition-colors ${
+                      !scheduleForm.agendarDias
+                        ? 'bg-emerald-50 dark:bg-emerald-950/50 border-emerald-500 text-emerald-900 dark:text-emerald-200'
+                        : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+                    }`}
+                  >
+                    <div className="text-xs font-extrabold">Apenas definir a quantidade no mês</div>
+                    <div className="text-[11px] opacity-80 mt-0.5">
+                      Lança a meta mensal para as equipes selecionadas, sem data fixa.
+                    </div>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setScheduleForm(p => ({ ...p, agendarDias: true }))}
+                    className={`p-3 rounded-xl border text-left transition-colors ${
+                      scheduleForm.agendarDias
+                        ? 'bg-sky-50 dark:bg-sky-950/50 border-sky-500 text-sky-900 dark:text-sky-200'
+                        : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+                    }`}
+                  >
+                    <div className="text-xs font-extrabold">Agendar dias e horários no Cronograma</div>
+                    <div className="text-[11px] opacity-80 mt-0.5">
+                      Define a meta mensal e agenda os dias específicos (ou replica nas sextas/FDS).
+                    </div>
+                  </button>
+                </div>
+
+                {scheduleForm.agendarDias && (
+                  <div className="space-y-3 p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700">
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                      <div>
+                        <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
+                          Horário Início *
+                        </label>
+                        <input
+                          type="time"
+                          required={scheduleForm.agendarDias}
+                          value={scheduleForm.horario_inicio}
+                          onChange={e => setScheduleForm(p => ({ ...p, horario_inicio: e.target.value }))}
+                          className="w-full px-3 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs font-mono font-bold focus:outline-none focus:ring-2 focus:ring-sky-500"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
+                          Horário Fim (Opcional)
+                        </label>
+                        <input
+                          type="time"
+                          value={scheduleForm.horario_fim}
+                          onChange={e => setScheduleForm(p => ({ ...p, horario_fim: e.target.value }))}
+                          className="w-full px-3 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs font-mono focus:outline-none focus:ring-2 focus:ring-sky-500"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
+                          Observações / Local
+                        </label>
+                        <input
+                          type="text"
+                          value={scheduleForm.observacoes}
+                          onChange={e => setScheduleForm(p => ({ ...p, observacoes: e.target.value }))}
+                          placeholder="Ex: Centro / Zona Rural"
+                          className="w-full px-3 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs focus:outline-none focus:ring-2 focus:ring-sky-500"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-xs font-extrabold text-slate-800 dark:text-slate-100">
+                        Replicar em {MONTH_NAMES[mes - 1]}/{ano}:
+                      </span>
+                      <div className="flex flex-wrap gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => applySchedulePreset('FRIDAYS')}
+                          className="px-2.5 py-1 rounded-lg bg-sky-100 hover:bg-sky-200 text-sky-800 dark:bg-sky-950 dark:text-sky-300 text-[11px] font-bold"
+                        >
+                          Todas as Sextas
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => applySchedulePreset('WEEKENDS')}
+                          className="px-2.5 py-1 rounded-lg bg-indigo-100 hover:bg-indigo-200 text-indigo-800 dark:bg-indigo-950 dark:text-indigo-300 text-[11px] font-bold"
+                        >
+                          Finais de Semana
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => applySchedulePreset('CLEAR')}
+                          className="px-2.5 py-1 rounded-lg bg-slate-200 hover:bg-slate-300 text-slate-700 dark:bg-slate-700 dark:text-slate-200 text-[11px] font-bold"
+                        >
+                          Limpar
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-7 gap-1.5">
+                      {WEEKDAY_LABELS.map((label, wd) => {
+                        const active = scheduleForm.selectedWeekdays.includes(wd);
+                        return (
+                          <button
+                            key={label}
+                            type="button"
+                            onClick={() => toggleScheduleWeekday(wd)}
+                            className={`py-1.5 rounded-lg text-[11px] font-bold border transition-colors ${
+                              active
+                                ? 'bg-sky-600 text-white border-sky-600'
+                                : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800'
+                            }`}
+                          >
+                            {label}
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    <div className="pt-1">
+                      <div className="grid grid-cols-7 gap-1 text-center text-[10px] font-bold text-slate-400 mb-1">
+                        {WEEKDAY_LABELS.map(l => (
+                          <div key={l}>{l}</div>
+                        ))}
+                      </div>
+                      <div className="grid grid-cols-7 gap-1">
+                        {Array.from({ length: firstWeekdayOfMonth }).map((_, idx) => (
+                          <div key={`empty-${idx}`} />
+                        ))}
+                        {Array.from({ length: daysInSelectedMonth }).map((_, idx) => {
+                          const day = idx + 1;
+                          const dateStr = `${ano}-${String(mes).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+                          const selected = scheduleForm.selectedDates.includes(dateStr);
+                          return (
+                            <button
+                              key={dateStr}
+                              type="button"
+                              onClick={() => toggleScheduleDate(dateStr)}
+                              className={`py-1.5 rounded-lg text-xs font-bold border transition-colors ${
+                                selected
+                                  ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
+                                  : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800'
+                              }`}
+                            >
+                              {day}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    <div className="text-[11px] text-slate-600 dark:text-slate-300 font-semibold">
+                      {scheduleForm.selectedDates.length === 0 ? (
+                        <span className="text-amber-600 dark:text-amber-400">
+                          Nenhum dia selecionado. Clique nos dias acima ou use um atalho.
+                        </span>
+                      ) : (
+                        <span>
+                          <strong className="text-emerald-600 dark:text-emerald-400">
+                            {scheduleForm.selectedDates.length} dia(s)
+                          </strong>{' '}
+                          selecionado(s):{' '}
+                          <span className="font-mono">
+                            {scheduleForm.selectedDates
+                              .map(d => `${d.slice(8, 10)}/${d.slice(5, 7)}`)
+                              .join(', ')}
+                          </span>
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              <div className="flex items-center justify-between pt-2 border-t border-slate-100 dark:border-slate-800">
+                <span className="text-xs text-slate-500 dark:text-slate-400">
+                  <strong>{scheduleForm.selectedTeams.length}</strong> equipe(s) ·{' '}
+                  <strong>
+                    {Object.values(scheduleForm.natureQuantities).reduce((a, b) => a + (b || 0), 0)}
+                  </strong>{' '}
+                  operação(ões) por equipe
+                </span>
+                <div className="flex space-x-2">
+                  <button
+                    type="button"
+                    onClick={() => setIsScheduleModalOpen(false)}
+                    className="px-4 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs font-bold text-slate-700 dark:text-slate-300"
+                  >
+                    Cancelar
+                  </button>
+                  <button
+                    type="submit"
+                    className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold"
+                  >
+                    {scheduleForm.agendarDias ? 'Salvar Metas e Agendar' : 'Salvar Metas do Mês'}
+                  </button>
+                </div>
               </div>
             </form>
           </div>
