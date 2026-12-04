@@ -146,3 +146,24 @@ CREATE POLICY "Permitir upsert autenticado" ON public.operacoes_naturezas FOR AL
 CREATE POLICY "Permitir upsert autenticado" ON public.operacoes_grupos FOR ALL USING (true);
 CREATE POLICY "Permitir upsert autenticado" ON public.operacoes_metas_equipes FOR ALL USING (true);
 CREATE POLICY "Permitir upsert autenticado" ON public.operacoes_realizadas FOR ALL USING (true);
+
+
+-- 10. Tabela de Cronograma / Agendamento de Operações (Dia e Horário)
+CREATE TABLE IF NOT EXISTS public.operacoes_cronograma (
+  id TEXT PRIMARY KEY,
+  grupo_id TEXT NOT NULL,
+  equipe TEXT NOT NULL,
+  natureza_codigo TEXT NOT NULL,
+  data TEXT NOT NULL,
+  mes INTEGER NOT NULL,
+  ano INTEGER NOT NULL,
+  horario_inicio TEXT NOT NULL DEFAULT '08:00',
+  horario_fim TEXT,
+  observacoes TEXT,
+  status TEXT NOT NULL DEFAULT 'PROGRAMADA' CHECK (status IN ('PROGRAMADA', 'REALIZADA', 'CANCELADA')),
+  created_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+ALTER TABLE public.operacoes_cronograma ENABLE ROW LEVEL SECURITY;
+
+CREATE POLICY "Permitir acesso anon/auth" ON public.operacoes_cronograma FOR ALL USING (true) WITH CHECK (true);

@@ -139,3 +139,21 @@ export interface OperationRecord {
   registrado_por?: string;
   created_at: string;
 }
+
+
+export type OperationScheduleStatus = 'PROGRAMADA' | 'REALIZADA' | 'CANCELADA';
+
+export interface OperationScheduleItem {
+  id: string;
+  grupo_id: string;
+  equipe: string;
+  natureza_codigo: string;
+  data: string; // YYYY-MM-DD
+  mes: number;
+  ano: number;
+  horario_inicio: string; // HH:MM
+  horario_fim?: string; // HH:MM
+  observacoes?: string;
+  status: OperationScheduleStatus;
+  created_at: string;
+}

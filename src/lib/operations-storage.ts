@@ -2,7 +2,9 @@ import {
   OperationNature,
   OperationGroup,
   OperationGroupTeamGoal,
-  OperationRecord
+  OperationRecord,
+  OperationScheduleItem,
+  OperationScheduleStatus
 } from './types';
 import { INITIAL_OPERATION_NATURES } from './mock-data';
 import { supabase } from './supabase';
@@ -13,6 +15,7 @@ const OP_STORAGE_KEYS = {
   GROUPS: 'sgp_pm_op_groups_v1',
   GOALS: 'sgp_pm_op_goals_v1',
   RECORDS: 'sgp_pm_op_records_v1',
+  SCHEDULES: 'sgp_pm_op_schedules_v1',
 };
 
 class OperationsStorageService {
@@ -20,6 +23,7 @@ class OperationsStorageService {
   private groupsCache: OperationGroup[] | null = null;
   private goalsCache: OperationGroupTeamGoal[] | null = null;
   private recordsCache: OperationRecord[] | null = null;
+  private schedulesCache: OperationScheduleItem[] | null = null;
   private syncPromise: Promise<void> | null = null;
 
   private isBrowser(): boolean {
@@ -36,11 +40,12 @@ class OperationsStorageService {
       try {
         await storage.syncFromSupabase(force);
 
-        const [natRes, grpRes, goalRes, recRes] = await Promise.all([
+        const [natRes, grpRes, goalRes, recRes, schRes] = await Promise.all([
           client.from('operacoes_naturezas').select('*').order('codigo', { ascending: true }),
           client.from('operacoes_grupos').select('*').order('created_at', { ascending: true }),
           client.from('operacoes_metas_equipes').select('*'),
           client.from('operacoes_realizadas').select('*').order('data', { ascending: false }),
+          client.from('operacoes_cronograma').select('*').order('data', { ascending: true }),
         ]);
 
         if (!natRes.error && natRes.data) {
@@ -65,6 +70,10 @@ class OperationsStorageService {
 
         if (!recRes.error && recRes.data) {
           this.recordsCache = recRes.data as OperationRecord[];
+        }
+
+        if (!schRes.error && schRes.data) {
+          this.schedulesCache = schRes.data as OperationScheduleItem[];
         }
       } catch (err) {
         console.error('Erro ao sincronizar operações com Supabase:', err);
@@ -544,6 +553,97 @@ class OperationsStorageService {
       Promise.resolve(supabase.from('operacoes_realizadas').delete().eq('id', id)).catch(console.error);
     } else if (this.isBrowser()) {
       localStorage.setItem(OP_STORAGE_KEYS.RECORDS, JSON.stringify(filtered));
+    }
+    return true;
+  }
+
+  // ==========================================
+  // CRONOGRAMA / AGENDAMENTO (DIA E HORÁRIO)
+  // ==========================================
+  getSchedules(mes?: number, ano?: number): OperationScheduleItem[] {
+    let list: OperationScheduleItem[] = [];
+    if (supabase) {
+      list = this.schedulesCache || [];
+    } else if (this.isBrowser()) {
+      const data = localStorage.getItem(OP_STORAGE_KEYS.SCHEDULES);
+      if (data) {
+        try {
+          const parsed = JSON.parse(data);
+          list = Array.isArray(parsed) ? parsed : [];
+        } catch {
+          list = [];
+        }
+      }
+    }
+
+    const filtered =
+      mes !== undefined && ano !== undefined
+        ? list.filter(s => s.mes === mes && s.ano === ano)
+        : list;
+
+    return [...filtered].sort(
+      (a, b) => a.data.localeCompare(b.data) || a.horario_inicio.localeCompare(b.horario_inicio)
+    );
+  }
+
+  addScheduleBatch(
+    items: Omit<OperationScheduleItem, 'id' | 'mes' | 'ano' | 'created_at' | 'status'>[]
+  ): OperationScheduleItem[] {
+    const all = [...this.getSchedules()];
+    const nowIso = new Date().toISOString();
+    const created: OperationScheduleItem[] = items.map((item, idx) => {
+      const [yStr, mStr] = item.data.split('-');
+      const ano = Number(yStr) || new Date().getFullYear();
+      const mes = Number(mStr) || new Date().getMonth() + 1;
+      return {
+        ...item,
+        id: `sch-${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 6)}`,
+        mes,
+        ano,
+        status: 'PROGRAMADA',
+        created_at: nowIso,
+      };
+    });
+
+    const updated = [...all, ...created];
+    this.schedulesCache = updated;
+
+    if (supabase) {
+      if (created.length > 0) {
+        Promise.resolve(supabase.from('operacoes_cronograma').upsert(created)).catch(console.error);
+      }
+    } else if (this.isBrowser()) {
+      localStorage.setItem(OP_STORAGE_KEYS.SCHEDULES, JSON.stringify(updated));
+    }
+
+    return created;
+  }
+
+  updateScheduleStatus(id: string, status: OperationScheduleStatus): boolean {
+    const all = [...this.getSchedules()];
+    const idx = all.findIndex(s => s.id === id);
+    if (idx === -1) return false;
+    all[idx] = { ...all[idx], status };
+    this.schedulesCache = all;
+
+    if (supabase) {
+      Promise.resolve(supabase.from('operacoes_cronograma').update({ status }).eq('id', id)).catch(console.error);
+    } else if (this.isBrowser()) {
+      localStorage.setItem(OP_STORAGE_KEYS.SCHEDULES, JSON.stringify(all));
+    }
+    return true;
+  }
+
+  deleteSchedule(id: string): boolean {
+    const all = this.getSchedules();
+    const filtered = all.filter(s => s.id !== id);
+    if (filtered.length === all.length) return false;
+    this.schedulesCache = filtered;
+
+    if (supabase) {
+      Promise.resolve(supabase.from('operacoes_cronograma').delete().eq('id', id)).catch(console.error);
+    } else if (this.isBrowser()) {
+      localStorage.setItem(OP_STORAGE_KEYS.SCHEDULES, JSON.stringify(filtered));
     }
     return true;
   }
