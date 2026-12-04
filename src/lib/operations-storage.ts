@@ -28,7 +28,8 @@ class OperationsStorageService {
 
   /** Sincroniza todos os dados do módulo de operações diretamente do Supabase */
   async syncFromSupabase(force = false): Promise<void> {
-    if (!supabase) return;
+    const client = supabase;
+    if (!client) return;
     if (this.syncPromise && !force) return this.syncPromise;
 
     const run = async () => {
@@ -36,15 +37,15 @@ class OperationsStorageService {
         await storage.syncFromSupabase(force);
 
         const [natRes, grpRes, goalRes, recRes] = await Promise.all([
-          supabase.from('operacoes_naturezas').select('*').order('codigo', { ascending: true }),
-          supabase.from('operacoes_grupos').select('*').order('created_at', { ascending: true }),
-          supabase.from('operacoes_metas_equipes').select('*'),
-          supabase.from('operacoes_realizadas').select('*').order('data', { ascending: false }),
+          client.from('operacoes_naturezas').select('*').order('codigo', { ascending: true }),
+          client.from('operacoes_grupos').select('*').order('created_at', { ascending: true }),
+          client.from('operacoes_metas_equipes').select('*'),
+          client.from('operacoes_realizadas').select('*').order('data', { ascending: false }),
         ]);
 
         if (!natRes.error && natRes.data) {
           if (natRes.data.length === 0) {
-            await supabase.from('operacoes_naturezas').upsert(INITIAL_OPERATION_NATURES);
+            await client.from('operacoes_naturezas').upsert(INITIAL_OPERATION_NATURES);
             this.naturesCache = INITIAL_OPERATION_NATURES;
           } else {
             this.naturesCache = natRes.data as OperationNature[];

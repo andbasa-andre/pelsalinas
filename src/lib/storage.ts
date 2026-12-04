@@ -45,22 +45,23 @@ class StorageService {
 
   /** Sincroniza todos os dados do Módulo Escala diretamente do Supabase */
   async syncFromSupabase(force = false): Promise<void> {
-    if (!supabase) return;
+    const client = supabase;
+    if (!client) return;
     if (this.syncPromise && !force) return this.syncPromise;
 
     const run = async () => {
       try {
         const [usersRes, milRes, teamRes, legRes, schRes] = await Promise.all([
-          supabase.from('perfis_usuarios').select('*'),
-          supabase.from('escala_militares').select('*').order('ordem', { ascending: true }),
-          supabase.from('escala_equipes').select('*'),
-          supabase.from('escala_legendas').select('*'),
-          supabase.from('escalas_mensais').select('*'),
+          client.from('perfis_usuarios').select('*'),
+          client.from('escala_militares').select('*').order('ordem', { ascending: true }),
+          client.from('escala_equipes').select('*'),
+          client.from('escala_legendas').select('*'),
+          client.from('escalas_mensais').select('*'),
         ]);
 
         if (!usersRes.error && usersRes.data) {
           if (usersRes.data.length === 0) {
-            await supabase.from('perfis_usuarios').upsert(INITIAL_USERS);
+            await client.from('perfis_usuarios').upsert(INITIAL_USERS);
             this.usersCache = INITIAL_USERS;
           } else {
             this.usersCache = usersRes.data as UserProfile[];
@@ -69,7 +70,7 @@ class StorageService {
 
         if (!milRes.error && milRes.data) {
           if (milRes.data.length === 0) {
-            await supabase.from('escala_militares').upsert(INITIAL_MILITARES);
+            await client.from('escala_militares').upsert(INITIAL_MILITARES);
             this.militaresCache = INITIAL_MILITARES;
           } else {
             this.militaresCache = (milRes.data as EscalaMilitar[])
@@ -80,7 +81,7 @@ class StorageService {
 
         if (!teamRes.error && teamRes.data) {
           if (teamRes.data.length === 0) {
-            await supabase.from('escala_equipes').upsert(
+            await client.from('escala_equipes').upsert(
               DEFAULT_TEAMS.map(nome => ({ id: `team-${nome}`, nome }))
             );
             this.teamsCache = DEFAULT_TEAMS;
@@ -94,7 +95,7 @@ class StorageService {
 
         if (!legRes.error && legRes.data) {
           if (legRes.data.length === 0) {
-            await supabase.from('escala_legendas').upsert(DEFAULT_LEGENDS);
+            await client.from('escala_legendas').upsert(DEFAULT_LEGENDS);
             this.legendsCache = DEFAULT_LEGENDS;
           } else {
             this.legendsCache = legRes.data as ScheduleLegend[];
@@ -104,7 +105,7 @@ class StorageService {
         if (!schRes.error && schRes.data) {
           if (schRes.data.length === 0) {
             const initial = generateInitialSchedule();
-            await supabase.from('escalas_mensais').upsert([{
+            await client.from('escalas_mensais').upsert([{
               id: initial.id,
               mes: initial.mes,
               ano: initial.ano,
