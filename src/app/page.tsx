@@ -3,6 +3,7 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import Link from 'next/link';
 import { storage } from '@/lib/storage';
+import { isSupabaseConfigured } from '@/lib/supabase';
 import { DEFAULT_TEAMS } from '@/lib/mock-data';
 import { MonthlySchedule, ScheduleLegend, EscalaMilitar, UserProfile, ScheduleItem } from '@/lib/types';
 import { generatePmmgSchedulePdf } from '@/lib/pdf-service';
@@ -94,6 +95,7 @@ export default function EscalaPage() {
   // Dark Mode State
   const [isDark, setIsDark] = useState<boolean>(false);
   const [mounted, setMounted] = useState<boolean>(false);
+  const [isSyncing, setIsSyncing] = useState<boolean>(false);
 
   // Filtros & Ordenação
   const [searchTerm, setSearchTerm] = useState('');
@@ -176,6 +178,13 @@ export default function EscalaPage() {
     }
 
     loadAllData();
+    if (isSupabaseConfigured()) {
+      setIsSyncing(true);
+      storage.syncFromSupabase().then(() => {
+        loadAllData();
+        setIsSyncing(false);
+      });
+    }
   }, [mes, ano]);
 
   const loadAllData = () => {
@@ -758,6 +767,12 @@ export default function EscalaPage() {
                 <span className="text-xs text-slate-400 font-medium hidden sm:inline">
                   • sábado, 26 de set
                 </span>
+                {isSupabaseConfigured() && (
+                  <span className="hidden sm:inline-flex items-center space-x-1 text-[10px] px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 font-bold">
+                    <span className={`w-1.5 h-1.5 rounded-full ${isSyncing ? 'bg-amber-400 animate-pulse' : 'bg-emerald-500'}`} />
+                    <span>{isSyncing ? 'Sincronizando...' : 'Online'}</span>
+                  </span>
+                )}
               </div>
               <p className="text-[11px] text-slate-500 dark:text-slate-400 font-medium">
                 11ª RPM - 2ª Cia PM Ind

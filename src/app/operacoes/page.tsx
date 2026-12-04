@@ -26,6 +26,7 @@ import {
 } from 'lucide-react';
 import { storage } from '@/lib/storage';
 import { operationsStorage } from '@/lib/operations-storage';
+import { isSupabaseConfigured } from '@/lib/supabase';
 import {
   UserProfile,
   OperationNature,
@@ -99,6 +100,7 @@ export default function OperacoesPage() {
   // Theme & User
   const [isDark, setIsDark] = useState<boolean>(false);
   const [mounted, setMounted] = useState<boolean>(false);
+  const [isSyncing, setIsSyncing] = useState<boolean>(false);
   const [currentUser, setCurrentUser] = useState<UserProfile>(() => storage.getCurrentUser());
   const [availableUsers, setAvailableUsers] = useState<UserProfile[]>(() => storage.getUsers());
   const [notification, setNotification] = useState<string | null>(null);
@@ -179,6 +181,13 @@ export default function OperacoesPage() {
       setIsDark(false);
     }
     loadData();
+    if (isSupabaseConfigured()) {
+      setIsSyncing(true);
+      operationsStorage.syncFromSupabase().then(() => {
+        loadData();
+        setIsSyncing(false);
+      });
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mes, ano]);
 
@@ -542,6 +551,12 @@ export default function OperacoesPage() {
                 <span className="text-xs px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300 font-bold">
                   Operações
                 </span>
+                {isSupabaseConfigured() && (
+                  <span className="hidden sm:inline-flex items-center space-x-1 text-[10px] px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 font-bold">
+                    <span className={`w-1.5 h-1.5 rounded-full ${isSyncing ? 'bg-amber-400 animate-pulse' : 'bg-emerald-500'}`} />
+                    <span>{isSyncing ? 'Sincronizando...' : 'Online'}</span>
+                  </span>
+                )}
               </div>
               <p className="text-[11px] text-slate-500 dark:text-slate-400 font-medium">
                 11ª RPM - 2ª Cia PM Ind

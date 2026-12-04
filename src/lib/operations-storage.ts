@@ -16,8 +16,64 @@ const OP_STORAGE_KEYS = {
 };
 
 class OperationsStorageService {
+  private naturesCache: OperationNature[] | null = null;
+  private groupsCache: OperationGroup[] | null = null;
+  private goalsCache: OperationGroupTeamGoal[] | null = null;
+  private recordsCache: OperationRecord[] | null = null;
+  private syncPromise: Promise<void> | null = null;
+
   private isBrowser(): boolean {
     return typeof window !== 'undefined';
+  }
+
+  /** Sincroniza todos os dados do módulo de operações diretamente do Supabase */
+  async syncFromSupabase(force = false): Promise<void> {
+    if (!supabase) return;
+    if (this.syncPromise && !force) return this.syncPromise;
+
+    const run = async () => {
+      try {
+        await storage.syncFromSupabase(force);
+
+        const [natRes, grpRes, goalRes, recRes] = await Promise.all([
+          supabase.from('operacoes_naturezas').select('*').order('codigo', { ascending: true }),
+          supabase.from('operacoes_grupos').select('*').order('created_at', { ascending: true }),
+          supabase.from('operacoes_metas_equipes').select('*'),
+          supabase.from('operacoes_realizadas').select('*').order('data', { ascending: false }),
+        ]);
+
+        if (!natRes.error && natRes.data) {
+          if (natRes.data.length === 0) {
+            await supabase.from('operacoes_naturezas').upsert(INITIAL_OPERATION_NATURES);
+            this.naturesCache = INITIAL_OPERATION_NATURES;
+          } else {
+            this.naturesCache = natRes.data as OperationNature[];
+          }
+        }
+
+        if (!grpRes.error && grpRes.data) {
+          this.groupsCache = (grpRes.data as OperationGroup[]).map(g => ({
+            ...g,
+            natureza_codigos: Array.isArray(g.natureza_codigos) ? g.natureza_codigos : [],
+          }));
+        }
+
+        if (!goalRes.error && goalRes.data) {
+          this.goalsCache = goalRes.data as OperationGroupTeamGoal[];
+        }
+
+        if (!recRes.error && recRes.data) {
+          this.recordsCache = recRes.data as OperationRecord[];
+        }
+      } catch (err) {
+        console.error('Erro ao sincronizar operações com Supabase:', err);
+      } finally {
+        this.syncPromise = null;
+      }
+    };
+
+    this.syncPromise = run();
+    return this.syncPromise;
   }
 
   /** Equipes definidas no Módulo Escala */
@@ -29,7 +85,12 @@ class OperationsStorageService {
   // NATUREZAS DE OPERAÇÕES
   // ==========================================
   getNatures(): OperationNature[] {
+    if (supabase && this.naturesCache) {
+      return this.naturesCache;
+    }
     if (!this.isBrowser()) return INITIAL_OPERATION_NATURES;
+    if (supabase) return this.naturesCache || INITIAL_OPERATION_NATURES;
+
     const data = localStorage.getItem(OP_STORAGE_KEYS.NATURES);
     if (!data) {
       localStorage.setItem(OP_STORAGE_KEYS.NATURES, JSON.stringify(INITIAL_OPERATION_NATURES));
@@ -44,10 +105,12 @@ class OperationsStorageService {
   }
 
   saveNatures(natures: OperationNature[]): void {
+    this.naturesCache = natures;
     if (!this.isBrowser()) return;
-    localStorage.setItem(OP_STORAGE_KEYS.NATURES, JSON.stringify(natures));
     if (supabase) {
       Promise.resolve(supabase.from('operacoes_naturezas').upsert(natures)).catch(console.error);
+    } else {
+      localStorage.setItem(OP_STORAGE_KEYS.NATURES, JSON.stringify(natures));
     }
   }
 
@@ -57,7 +120,7 @@ class OperationsStorageService {
     if (!cleanCode || !cleanDesc) {
       return { ok: false, error: 'Código e descrição são obrigatórios.' };
     }
-    const list = this.getNatures();
+    const list = [...this.getNatures()];
     if (list.some(n => n.codigo === cleanCode)) {
       return { ok: false, error: `Já existe uma natureza com o código ${cleanCode}.` };
     }
@@ -79,7 +142,7 @@ class OperationsStorageService {
     if (!cleanCode || !cleanDesc) {
       return { ok: false, error: 'Código e descrição são obrigatórios.' };
     }
-    const list = this.getNatures();
+    const list = [...this.getNatures()];
     const idx = list.findIndex(n => n.id === id);
     if (idx === -1) return { ok: false, error: 'Natureza não encontrada.' };
     if (list.some(n => n.id !== id && n.codigo === cleanCode)) {
@@ -91,7 +154,7 @@ class OperationsStorageService {
     this.saveNatures(list);
 
     if (oldCode !== cleanCode) {
-      const groups = this.getGroups();
+      const groups = [...this.getGroups()];
       let updatedGroups = false;
       groups.forEach(g => {
         if (g.natureza_codigos.includes(oldCode)) {
@@ -101,7 +164,7 @@ class OperationsStorageService {
       });
       if (updatedGroups) this.saveGroups(groups);
 
-      const records = this.getRecords();
+      const records = [...this.getRecords()];
       let updatedRecords = false;
       records.forEach(r => {
         if (r.natureza_codigo === oldCode) {
@@ -120,9 +183,15 @@ class OperationsStorageService {
     const target = list.find(n => n.id === id);
     if (!target) return false;
     const filtered = list.filter(n => n.id !== id);
-    this.saveNatures(filtered);
+    this.naturesCache = filtered;
 
-    const groups = this.getGroups();
+    if (supabase) {
+      Promise.resolve(supabase.from('operacoes_naturezas').delete().eq('id', id)).catch(console.error);
+    } else if (this.isBrowser()) {
+      localStorage.setItem(OP_STORAGE_KEYS.NATURES, JSON.stringify(filtered));
+    }
+
+    const groups = [...this.getGroups()];
     let updatedGroups = false;
     groups.forEach(g => {
       if (g.natureza_codigos.includes(target.codigo)) {
@@ -138,6 +207,7 @@ class OperationsStorageService {
   // GRUPOS DE OPERAÇÕES
   // ==========================================
   getGroups(): OperationGroup[] {
+    if (supabase) return this.groupsCache || [];
     if (!this.isBrowser()) return [];
     const data = localStorage.getItem(OP_STORAGE_KEYS.GROUPS);
     if (!data) return [];
@@ -150,10 +220,12 @@ class OperationsStorageService {
   }
 
   saveGroups(groups: OperationGroup[]): void {
+    this.groupsCache = groups;
     if (!this.isBrowser()) return;
-    localStorage.setItem(OP_STORAGE_KEYS.GROUPS, JSON.stringify(groups));
     if (supabase) {
       Promise.resolve(supabase.from('operacoes_grupos').upsert(groups)).catch(console.error);
+    } else {
+      localStorage.setItem(OP_STORAGE_KEYS.GROUPS, JSON.stringify(groups));
     }
   }
 
@@ -165,7 +237,7 @@ class OperationsStorageService {
   ): { ok: boolean; error?: string; group?: OperationGroup } {
     const cleanName = nome.trim();
     if (!cleanName) return { ok: false, error: 'Nome do grupo é obrigatório.' };
-    const groups = this.getGroups();
+    const groups = [...this.getGroups()];
     if (groups.some(g => g.nome.toLowerCase() === cleanName.toLowerCase())) {
       return { ok: false, error: `Já existe um grupo chamado "${cleanName}".` };
     }
@@ -187,7 +259,7 @@ class OperationsStorageService {
     id: string,
     updates: Partial<Pick<OperationGroup, 'nome' | 'descricao' | 'cor' | 'natureza_codigos' | 'ativo'>>
   ): { ok: boolean; error?: string } {
-    const groups = this.getGroups();
+    const groups = [...this.getGroups()];
     const idx = groups.findIndex(g => g.id === id);
     if (idx === -1) return { ok: false, error: 'Grupo não encontrado.' };
     if (updates.nome !== undefined) {
@@ -211,10 +283,18 @@ class OperationsStorageService {
     const groups = this.getGroups();
     const filtered = groups.filter(g => g.id !== id);
     if (filtered.length === groups.length) return false;
-    this.saveGroups(filtered);
+    this.groupsCache = filtered;
 
     const goals = this.getGoals().filter(goal => goal.grupo_id !== id);
-    this.saveGoals(goals);
+    this.goalsCache = goals;
+
+    if (supabase) {
+      Promise.resolve(supabase.from('operacoes_grupos').delete().eq('id', id)).catch(console.error);
+      Promise.resolve(supabase.from('operacoes_metas_equipes').delete().eq('grupo_id', id)).catch(console.error);
+    } else if (this.isBrowser()) {
+      localStorage.setItem(OP_STORAGE_KEYS.GROUPS, JSON.stringify(filtered));
+      localStorage.setItem(OP_STORAGE_KEYS.GOALS, JSON.stringify(goals));
+    }
     return true;
   }
 
@@ -222,53 +302,65 @@ class OperationsStorageService {
   // METAS POR EQUIPE DENTRO DE CADA GRUPO
   // ==========================================
   getGoals(mes?: number, ano?: number): OperationGroupTeamGoal[] {
-    if (!this.isBrowser()) return [];
-    const data = localStorage.getItem(OP_STORAGE_KEYS.GOALS);
-    if (!data) return [];
-    try {
-      const parsed: OperationGroupTeamGoal[] = JSON.parse(data);
-      const list = Array.isArray(parsed) ? parsed : [];
-      if (mes !== undefined && ano !== undefined) {
-        return list.filter(g => g.mes === mes && g.ano === ano);
+    let list: OperationGroupTeamGoal[] = [];
+    if (supabase) {
+      list = this.goalsCache || [];
+    } else if (this.isBrowser()) {
+      const data = localStorage.getItem(OP_STORAGE_KEYS.GOALS);
+      if (data) {
+        try {
+          const parsed = JSON.parse(data);
+          list = Array.isArray(parsed) ? parsed : [];
+        } catch {
+          list = [];
+        }
       }
-      return list;
-    } catch {
-      return [];
     }
+    if (mes !== undefined && ano !== undefined) {
+      return list.filter(g => g.mes === mes && g.ano === ano);
+    }
+    return list;
   }
 
   saveGoals(goals: OperationGroupTeamGoal[]): void {
+    this.goalsCache = goals;
     if (!this.isBrowser()) return;
-    localStorage.setItem(OP_STORAGE_KEYS.GOALS, JSON.stringify(goals));
     if (supabase) {
-      Promise.resolve(supabase.from('operacoes_metas_equipes').upsert(goals)).catch(console.error);
+      if (goals.length > 0) {
+        Promise.resolve(supabase.from('operacoes_metas_equipes').upsert(goals)).catch(console.error);
+      }
+    } else {
+      localStorage.setItem(OP_STORAGE_KEYS.GOALS, JSON.stringify(goals));
     }
   }
 
   setTeamGoal(grupoId: string, equipe: string, mes: number, ano: number, metaQuantidade: number): void {
-    const all = this.getGoals();
+    const all = [...this.getGoals()];
     const cleanQty = Math.max(0, Math.floor(metaQuantidade || 0));
     const idx = all.findIndex(
       g => g.grupo_id === grupoId && g.equipe === equipe && g.mes === mes && g.ano === ano
     );
+    const updatedItem: OperationGroupTeamGoal = {
+      id: `goal-${grupoId}-${equipe}-${mes}-${ano}`,
+      grupo_id: grupoId,
+      equipe,
+      mes,
+      ano,
+      meta_quantidade: cleanQty,
+      updated_at: new Date().toISOString(),
+    };
     if (idx >= 0) {
-      all[idx] = {
-        ...all[idx],
-        meta_quantidade: cleanQty,
-        updated_at: new Date().toISOString(),
-      };
+      all[idx] = updatedItem;
     } else {
-      all.push({
-        id: `goal-${grupoId}-${equipe}-${mes}-${ano}`,
-        grupo_id: grupoId,
-        equipe,
-        mes,
-        ano,
-        meta_quantidade: cleanQty,
-        updated_at: new Date().toISOString(),
-      });
+      all.push(updatedItem);
     }
-    this.saveGoals(all);
+    this.goalsCache = all;
+
+    if (supabase) {
+      Promise.resolve(supabase.from('operacoes_metas_equipes').upsert([updatedItem])).catch(console.error);
+    } else if (this.isBrowser()) {
+      localStorage.setItem(OP_STORAGE_KEYS.GOALS, JSON.stringify(all));
+    }
   }
 
   copyGoalsFromPreviousMonth(mes: number, ano: number): number {
@@ -277,15 +369,15 @@ class OperationsStorageService {
     const prevGoals = this.getGoals(prevMes, prevAno);
     if (prevGoals.length === 0) return 0;
 
-    const all = this.getGoals();
-    let copied = 0;
+    const all = [...this.getGoals()];
+    const toInsert: OperationGroupTeamGoal[] = [];
     prevGoals.forEach(pg => {
       if (pg.meta_quantidade <= 0) return;
       const existsIdx = all.findIndex(
         g => g.grupo_id === pg.grupo_id && g.equipe === pg.equipe && g.mes === mes && g.ano === ano
       );
       if (existsIdx === -1) {
-        all.push({
+        const item: OperationGroupTeamGoal = {
           id: `goal-${pg.grupo_id}-${pg.equipe}-${mes}-${ano}`,
           grupo_id: pg.grupo_id,
           equipe: pg.equipe,
@@ -293,39 +385,58 @@ class OperationsStorageService {
           ano,
           meta_quantidade: pg.meta_quantidade,
           updated_at: new Date().toISOString(),
-        });
-        copied++;
+        };
+        all.push(item);
+        toInsert.push(item);
       }
     });
-    if (copied > 0) this.saveGoals(all);
-    return copied;
+
+    if (toInsert.length > 0) {
+      this.goalsCache = all;
+      if (supabase) {
+        Promise.resolve(supabase.from('operacoes_metas_equipes').upsert(toInsert)).catch(console.error);
+      } else if (this.isBrowser()) {
+        localStorage.setItem(OP_STORAGE_KEYS.GOALS, JSON.stringify(all));
+      }
+    }
+    return toInsert.length;
   }
 
   // ==========================================
   // REGISTROS DE OPERAÇÕES REALIZADAS
   // ==========================================
   getRecords(mes?: number, ano?: number): OperationRecord[] {
-    if (!this.isBrowser()) return [];
-    const data = localStorage.getItem(OP_STORAGE_KEYS.RECORDS);
-    if (!data) return [];
-    try {
-      const parsed: OperationRecord[] = JSON.parse(data);
-      const list = Array.isArray(parsed) ? parsed : [];
-      const filtered =
-        mes !== undefined && ano !== undefined
-          ? list.filter(r => r.mes === mes && r.ano === ano)
-          : list;
-      return filtered.sort((a, b) => b.data.localeCompare(a.data) || b.created_at.localeCompare(a.created_at));
-    } catch {
-      return [];
+    let list: OperationRecord[] = [];
+    if (supabase) {
+      list = this.recordsCache || [];
+    } else if (this.isBrowser()) {
+      const data = localStorage.getItem(OP_STORAGE_KEYS.RECORDS);
+      if (data) {
+        try {
+          const parsed = JSON.parse(data);
+          list = Array.isArray(parsed) ? parsed : [];
+        } catch {
+          list = [];
+        }
+      }
     }
+
+    const filtered =
+      mes !== undefined && ano !== undefined
+        ? list.filter(r => r.mes === mes && r.ano === ano)
+        : list;
+    return [...filtered].sort((a, b) => b.data.localeCompare(a.data) || b.created_at.localeCompare(a.created_at));
   }
 
   saveRecords(records: OperationRecord[]): void {
+    this.recordsCache = records;
     if (!this.isBrowser()) return;
-    localStorage.setItem(OP_STORAGE_KEYS.RECORDS, JSON.stringify(records));
     if (supabase) {
-      Promise.resolve(supabase.from('operacoes_realizadas').upsert(records)).catch(console.error);
+      if (records.length > 0) {
+        Promise.resolve(supabase.from('operacoes_realizadas').upsert(records)).catch(console.error);
+      }
+    } else {
+      localStorage.setItem(OP_STORAGE_KEYS.RECORDS, JSON.stringify(records));
     }
   }
 
@@ -333,7 +444,7 @@ class OperationsStorageService {
     const [yStr, mStr] = record.data.split('-');
     const ano = Number(yStr) || new Date().getFullYear();
     const mes = Number(mStr) || new Date().getMonth() + 1;
-    const all = this.getRecords();
+    const all = [...this.getRecords()];
     const newRec: OperationRecord = {
       ...record,
       id: `op-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
@@ -343,7 +454,13 @@ class OperationsStorageService {
       created_at: new Date().toISOString(),
     };
     all.push(newRec);
-    this.saveRecords(all);
+    this.recordsCache = all;
+
+    if (supabase) {
+      Promise.resolve(supabase.from('operacoes_realizadas').upsert([newRec])).catch(console.error);
+    } else if (this.isBrowser()) {
+      localStorage.setItem(OP_STORAGE_KEYS.RECORDS, JSON.stringify(all));
+    }
     return newRec;
   }
 
@@ -351,7 +468,13 @@ class OperationsStorageService {
     const all = this.getRecords();
     const filtered = all.filter(r => r.id !== id);
     if (filtered.length === all.length) return false;
-    this.saveRecords(filtered);
+    this.recordsCache = filtered;
+
+    if (supabase) {
+      Promise.resolve(supabase.from('operacoes_realizadas').delete().eq('id', id)).catch(console.error);
+    } else if (this.isBrowser()) {
+      localStorage.setItem(OP_STORAGE_KEYS.RECORDS, JSON.stringify(filtered));
+    }
     return true;
   }
 }

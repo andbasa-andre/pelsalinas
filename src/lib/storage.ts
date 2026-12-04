@@ -32,14 +32,116 @@ function normalizeTeam(name: string | undefined): string {
 }
 
 class StorageService {
+  private usersCache: UserProfile[] | null = null;
+  private militaresCache: EscalaMilitar[] | null = null;
+  private teamsCache: string[] | null = null;
+  private legendsCache: ScheduleLegend[] | null = null;
+  private schedulesCache: MonthlySchedule[] | null = null;
+  private syncPromise: Promise<void> | null = null;
+
   private isBrowser(): boolean {
     return typeof window !== 'undefined';
+  }
+
+  /** Sincroniza todos os dados do Módulo Escala diretamente do Supabase */
+  async syncFromSupabase(force = false): Promise<void> {
+    if (!supabase) return;
+    if (this.syncPromise && !force) return this.syncPromise;
+
+    const run = async () => {
+      try {
+        const [usersRes, milRes, teamRes, legRes, schRes] = await Promise.all([
+          supabase.from('perfis_usuarios').select('*'),
+          supabase.from('escala_militares').select('*').order('ordem', { ascending: true }),
+          supabase.from('escala_equipes').select('*'),
+          supabase.from('escala_legendas').select('*'),
+          supabase.from('escalas_mensais').select('*'),
+        ]);
+
+        if (!usersRes.error && usersRes.data) {
+          if (usersRes.data.length === 0) {
+            await supabase.from('perfis_usuarios').upsert(INITIAL_USERS);
+            this.usersCache = INITIAL_USERS;
+          } else {
+            this.usersCache = usersRes.data as UserProfile[];
+          }
+        }
+
+        if (!milRes.error && milRes.data) {
+          if (milRes.data.length === 0) {
+            await supabase.from('escala_militares').upsert(INITIAL_MILITARES);
+            this.militaresCache = INITIAL_MILITARES;
+          } else {
+            this.militaresCache = (milRes.data as EscalaMilitar[])
+              .map(m => ({ ...m, equipe_padrao: normalizeTeam(m.equipe_padrao) }))
+              .sort((a, b) => a.ordem - b.ordem);
+          }
+        }
+
+        if (!teamRes.error && teamRes.data) {
+          if (teamRes.data.length === 0) {
+            await supabase.from('escala_equipes').upsert(
+              DEFAULT_TEAMS.map(nome => ({ id: `team-${nome}`, nome }))
+            );
+            this.teamsCache = DEFAULT_TEAMS;
+          } else {
+            const loaded = (teamRes.data as { id: string; nome: string }[])
+              .map(t => normalizeTeam(t.nome))
+              .filter(Boolean);
+            this.teamsCache = Array.from(new Set(loaded));
+          }
+        }
+
+        if (!legRes.error && legRes.data) {
+          if (legRes.data.length === 0) {
+            await supabase.from('escala_legendas').upsert(DEFAULT_LEGENDS);
+            this.legendsCache = DEFAULT_LEGENDS;
+          } else {
+            this.legendsCache = legRes.data as ScheduleLegend[];
+          }
+        }
+
+        if (!schRes.error && schRes.data) {
+          if (schRes.data.length === 0) {
+            const initial = generateInitialSchedule();
+            await supabase.from('escalas_mensais').upsert([{
+              id: initial.id,
+              mes: initial.mes,
+              ano: initial.ano,
+              titulo: initial.titulo,
+              status: initial.status,
+              itens: initial.itens,
+              dias_conferidos: initial.dias_conferidos || [],
+              observacoes: initial.observacoes || null,
+              created_at: initial.created_at,
+              updated_at: new Date().toISOString()
+            }]);
+            this.schedulesCache = [initial];
+          } else {
+            this.schedulesCache = (schRes.data as MonthlySchedule[]).map(sch => ({
+              ...sch,
+              itens: Array.isArray(sch.itens)
+                ? sch.itens.map(item => ({ ...item, equipe: normalizeTeam(item.equipe) }))
+                : []
+            }));
+          }
+        }
+      } catch (err) {
+        console.error('Erro ao sincronizar Escala com Supabase:', err);
+      } finally {
+        this.syncPromise = null;
+      }
+    };
+
+    this.syncPromise = run();
+    return this.syncPromise;
   }
 
   // ==========================================
   // USUÁRIOS E AUTENTICAÇÃO / ROLE SIMULATION
   // ==========================================
   getUsers(): UserProfile[] {
+    if (supabase) return this.usersCache || INITIAL_USERS;
     if (!this.isBrowser()) return INITIAL_USERS;
     const data = localStorage.getItem(STORAGE_KEYS.USERS);
     if (!data) {
@@ -54,10 +156,12 @@ class StorageService {
   }
 
   saveUsers(users: UserProfile[]): void {
+    this.usersCache = users;
     if (!this.isBrowser()) return;
-    localStorage.setItem(STORAGE_KEYS.USERS, JSON.stringify(users));
     if (supabase) {
       Promise.resolve(supabase.from('perfis_usuarios').upsert(users)).catch(console.error);
+    } else {
+      localStorage.setItem(STORAGE_KEYS.USERS, JSON.stringify(users));
     }
   }
 
@@ -78,6 +182,7 @@ class StorageService {
   // EFETIVO DE MILITARES DA ESCALA (43 PMs)
   // ==========================================
   getMilitares(): EscalaMilitar[] {
+    if (supabase) return this.militaresCache || INITIAL_MILITARES;
     if (!this.isBrowser()) return INITIAL_MILITARES;
     const data = localStorage.getItem(STORAGE_KEYS.MILITARES);
     if (!data) {
@@ -93,10 +198,12 @@ class StorageService {
   }
 
   saveMilitares(militares: EscalaMilitar[]): void {
+    this.militaresCache = militares;
     if (!this.isBrowser()) return;
-    localStorage.setItem(STORAGE_KEYS.MILITARES, JSON.stringify(militares));
     if (supabase) {
       Promise.resolve(supabase.from('escala_militares').upsert(militares)).catch(console.error);
+    } else {
+      localStorage.setItem(STORAGE_KEYS.MILITARES, JSON.stringify(militares));
     }
   }
 
@@ -155,7 +262,12 @@ class StorageService {
     const list = this.getMilitares();
     const filtered = list.filter(m => m.id !== id);
     if (filtered.length === list.length) return false;
-    this.saveMilitares(filtered);
+    this.militaresCache = filtered;
+    if (supabase) {
+      Promise.resolve(supabase.from('escala_militares').delete().eq('id', id)).catch(console.error);
+    } else if (this.isBrowser()) {
+      localStorage.setItem(STORAGE_KEYS.MILITARES, JSON.stringify(filtered));
+    }
     return true;
   }
 
@@ -163,6 +275,7 @@ class StorageService {
   // EQUIPES OPERACIONAIS
   // ==========================================
   getTeams(): string[] {
+    if (supabase) return this.teamsCache || DEFAULT_TEAMS;
     if (!this.isBrowser()) return DEFAULT_TEAMS;
     const data = localStorage.getItem(STORAGE_KEYS.TEAMS);
     if (!data) {
@@ -182,10 +295,14 @@ class StorageService {
   }
 
   saveTeams(teams: string[]): void {
+    this.teamsCache = teams;
     if (!this.isBrowser()) return;
-    localStorage.setItem(STORAGE_KEYS.TEAMS, JSON.stringify(teams));
     if (supabase) {
-      Promise.resolve(supabase.from('escala_equipes').upsert(teams.map((nome, i) => ({ id: `team-${i}`, nome })))).catch(console.error);
+      Promise.resolve(
+        supabase.from('escala_equipes').upsert(teams.map(nome => ({ id: `team-${nome}`, nome })))
+      ).catch(console.error);
+    } else {
+      localStorage.setItem(STORAGE_KEYS.TEAMS, JSON.stringify(teams));
     }
   }
 
@@ -207,6 +324,9 @@ class StorageService {
     if (idx === -1) return false;
     teams[idx] = cleanNew;
     this.saveTeams(teams);
+    if (supabase && oldName !== cleanNew) {
+      Promise.resolve(supabase.from('escala_equipes').delete().eq('nome', oldName)).catch(console.error);
+    }
 
     // Atualiza militares com a equipe padrão
     const militares = this.getMilitares();
@@ -239,7 +359,12 @@ class StorageService {
     const teams = this.getTeams();
     const filtered = teams.filter(t => t !== teamName);
     if (filtered.length === teams.length) return false;
-    this.saveTeams(filtered);
+    this.teamsCache = filtered;
+    if (supabase) {
+      Promise.resolve(supabase.from('escala_equipes').delete().eq('nome', teamName)).catch(console.error);
+    } else if (this.isBrowser()) {
+      localStorage.setItem(STORAGE_KEYS.TEAMS, JSON.stringify(filtered));
+    }
     return true;
   }
 
@@ -247,6 +372,7 @@ class StorageService {
   // CATÁLOGO DE LEGENDAS DA ESCALA
   // ==========================================
   getLegends(): ScheduleLegend[] {
+    if (supabase) return this.legendsCache || DEFAULT_LEGENDS;
     if (!this.isBrowser()) return DEFAULT_LEGENDS;
     const data = localStorage.getItem(STORAGE_KEYS.LEGENDS);
     if (!data) {
@@ -279,10 +405,12 @@ class StorageService {
   }
 
   saveLegends(legends: ScheduleLegend[]): void {
+    this.legendsCache = legends;
     if (!this.isBrowser()) return;
-    localStorage.setItem(STORAGE_KEYS.LEGENDS, JSON.stringify(legends));
     if (supabase) {
       Promise.resolve(supabase.from('escala_legendas').upsert(legends)).catch(console.error);
+    } else {
+      localStorage.setItem(STORAGE_KEYS.LEGENDS, JSON.stringify(legends));
     }
   }
 
@@ -313,7 +441,12 @@ class StorageService {
     const list = this.getLegends();
     const filtered = list.filter(l => l.codigo !== codigo);
     if (filtered.length === list.length) return false;
-    this.saveLegends(filtered);
+    this.legendsCache = filtered;
+    if (supabase) {
+      Promise.resolve(supabase.from('escala_legendas').delete().eq('codigo', codigo)).catch(console.error);
+    } else if (this.isBrowser()) {
+      localStorage.setItem(STORAGE_KEYS.LEGENDS, JSON.stringify(filtered));
+    }
     return true;
   }
 
@@ -321,6 +454,7 @@ class StorageService {
   // ESCALAS MENSAIS (MATRIZ COMPLETA)
   // ==========================================
   getSchedules(): MonthlySchedule[] {
+    if (supabase) return this.schedulesCache || [];
     if (!this.isBrowser()) return [generateInitialSchedule()];
     const data = localStorage.getItem(STORAGE_KEYS.SCHEDULES);
     if (!data) {
@@ -346,8 +480,8 @@ class StorageService {
   }
 
   saveSchedules(schedules: MonthlySchedule[]): void {
+    this.schedulesCache = schedules;
     if (!this.isBrowser()) return;
-    localStorage.setItem(STORAGE_KEYS.SCHEDULES, JSON.stringify(schedules));
     if (supabase) {
       Promise.resolve(supabase.from('escalas_mensais').upsert(schedules.map(s => ({
         id: s.id,
@@ -361,6 +495,8 @@ class StorageService {
         created_at: s.created_at,
         updated_at: new Date().toISOString()
       })))).catch(console.error);
+    } else {
+      localStorage.setItem(STORAGE_KEYS.SCHEDULES, JSON.stringify(schedules));
     }
   }
 
@@ -405,7 +541,12 @@ class StorageService {
     const schedules = this.getSchedules();
     const filtered = schedules.filter(s => !(s.mes === mes && s.ano === ano));
     if (filtered.length === schedules.length) return false;
-    this.saveSchedules(filtered);
+    this.schedulesCache = filtered;
+    if (supabase) {
+      Promise.resolve(supabase.from('escalas_mensais').delete().match({ mes, ano })).catch(console.error);
+    } else if (this.isBrowser()) {
+      localStorage.setItem(STORAGE_KEYS.SCHEDULES, JSON.stringify(filtered));
+    }
     return true;
   }
 
