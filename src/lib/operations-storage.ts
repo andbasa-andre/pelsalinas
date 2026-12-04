@@ -335,16 +335,25 @@ class OperationsStorageService {
     }
   }
 
-  setTeamGoal(grupoId: string, equipe: string, mes: number, ano: number, metaQuantidade: number): void {
+  setTeamGoal(grupoId: string, equipe: string, mes: number, ano: number, metaQuantidade: number, naturezaCodigo = ''): void {
     const all = [...this.getGoals()];
     const cleanQty = Math.max(0, Math.floor(metaQuantidade || 0));
+    const cleanNature = naturezaCodigo.trim().toUpperCase();
     const idx = all.findIndex(
-      g => g.grupo_id === grupoId && g.equipe === equipe && g.mes === mes && g.ano === ano
+      g =>
+        g.grupo_id === grupoId &&
+        g.equipe === equipe &&
+        (g.natureza_codigo || '') === cleanNature &&
+        g.mes === mes &&
+        g.ano === ano
     );
     const updatedItem: OperationGroupTeamGoal = {
-      id: `goal-${grupoId}-${equipe}-${mes}-${ano}`,
+      id: cleanNature
+        ? `goal-${grupoId}-${equipe}-${cleanNature}-${mes}-${ano}`
+        : `goal-${grupoId}-${equipe}-${mes}-${ano}`,
       grupo_id: grupoId,
       equipe,
+      natureza_codigo: cleanNature,
       mes,
       ano,
       meta_quantidade: cleanQty,
@@ -364,6 +373,57 @@ class OperationsStorageService {
     }
   }
 
+  /** Salva todas as metas por equipe e natureza de um grupo em lote */
+  saveGroupMatrixGoals(
+    grupoId: string,
+    mes: number,
+    ano: number,
+    matrix: Record<string, Record<string, number>>
+  ): void {
+    const otherGoals = this.getGoals().filter(
+      g => !(g.grupo_id === grupoId && g.mes === mes && g.ano === ano)
+    );
+    const newGroupGoals: OperationGroupTeamGoal[] = [];
+    const nowIso = new Date().toISOString();
+
+    Object.entries(matrix).forEach(([equipe, byNature]) => {
+      Object.entries(byNature).forEach(([natCode, qty]) => {
+        const cleanQty = Math.max(0, Math.floor(qty || 0));
+        if (cleanQty > 0) {
+          newGroupGoals.push({
+            id: `goal-${grupoId}-${equipe}-${natCode}-${mes}-${ano}`,
+            grupo_id: grupoId,
+            equipe,
+            natureza_codigo: natCode,
+            mes,
+            ano,
+            meta_quantidade: cleanQty,
+            updated_at: nowIso,
+          });
+        }
+      });
+    });
+
+    this.goalsCache = [...otherGoals, ...newGroupGoals];
+
+    if (supabase) {
+      const client = supabase;
+      Promise.resolve(
+        client
+          .from('operacoes_metas_equipes')
+          .delete()
+          .match({ grupo_id: grupoId, mes, ano })
+          .then(() => {
+            if (newGroupGoals.length > 0) {
+              return client.from('operacoes_metas_equipes').upsert(newGroupGoals);
+            }
+          })
+      ).catch(console.error);
+    } else if (this.isBrowser()) {
+      localStorage.setItem(OP_STORAGE_KEYS.GOALS, JSON.stringify(this.goalsCache));
+    }
+  }
+
   copyGoalsFromPreviousMonth(mes: number, ano: number): number {
     const prevMes = mes === 1 ? 12 : mes - 1;
     const prevAno = mes === 1 ? ano - 1 : ano;
@@ -374,14 +434,23 @@ class OperationsStorageService {
     const toInsert: OperationGroupTeamGoal[] = [];
     prevGoals.forEach(pg => {
       if (pg.meta_quantidade <= 0) return;
+      const natCode = pg.natureza_codigo || '';
       const existsIdx = all.findIndex(
-        g => g.grupo_id === pg.grupo_id && g.equipe === pg.equipe && g.mes === mes && g.ano === ano
+        g =>
+          g.grupo_id === pg.grupo_id &&
+          g.equipe === pg.equipe &&
+          (g.natureza_codigo || '') === natCode &&
+          g.mes === mes &&
+          g.ano === ano
       );
       if (existsIdx === -1) {
         const item: OperationGroupTeamGoal = {
-          id: `goal-${pg.grupo_id}-${pg.equipe}-${mes}-${ano}`,
+          id: natCode
+            ? `goal-${pg.grupo_id}-${pg.equipe}-${natCode}-${mes}-${ano}`
+            : `goal-${pg.grupo_id}-${pg.equipe}-${mes}-${ano}`,
           grupo_id: pg.grupo_id,
           equipe: pg.equipe,
+          natureza_codigo: natCode,
           mes,
           ano,
           meta_quantidade: pg.meta_quantidade,

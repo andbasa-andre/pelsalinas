@@ -108,11 +108,12 @@ CREATE TABLE IF NOT EXISTS public.operacoes_metas_equipes (
   id TEXT PRIMARY KEY,
   grupo_id TEXT NOT NULL,
   equipe TEXT NOT NULL,
+  natureza_codigo TEXT NOT NULL DEFAULT '',
   mes INTEGER NOT NULL,
   ano INTEGER NOT NULL,
   meta_quantidade INTEGER NOT NULL DEFAULT 0,
   updated_at TIMESTAMPTZ DEFAULT NOW(),
-  UNIQUE (grupo_id, equipe, mes, ano)
+  UNIQUE (grupo_id, equipe, natureza_codigo, mes, ano)
 );
 
 -- 9. Tabela de Operações Policiais Realizadas

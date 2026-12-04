@@ -23,6 +23,8 @@ import {
   AlertCircle,
   Check,
   Users,
+  ChevronDown,
+  ChevronRight,
 } from 'lucide-react';
 import { storage } from '@/lib/storage';
 import { operationsStorage } from '@/lib/operations-storage';
@@ -141,7 +143,9 @@ export default function OperacoesPage() {
 
   // Modals: Metas por Equipe no Grupo
   const [goalsModalGroup, setGoalsModalGroup] = useState<OperationGroup | null>(null);
-  const [goalsDraft, setGoalsDraft] = useState<Record<string, number>>({});
+  const [goalsDraft, setGoalsDraft] = useState<Record<string, Record<string, number>>>({});
+  const [goalsModalTeamSearch, setGoalsModalTeamSearch] = useState<string>('');
+  const [expandedTeamRows, setExpandedTeamRows] = useState<Record<string, boolean>>({});
 
   // Modals: Registrar Operação Realizada
   const [isRecordModalOpen, setIsRecordModalOpen] = useState(false);
@@ -227,9 +231,34 @@ export default function OperacoesPage() {
     }, 0);
   };
 
-  const getTeamGoal = (grupoId: string, equipe: string): number => {
-    const found = goals.find(g => g.grupo_id === grupoId && g.equipe === equipe);
+  const getRealizedByNatureCount = (grupo: OperationGroup, equipe: string, natCode: string): number => {
+    return records.reduce((acc, r) => {
+      if (r.equipe !== equipe || r.natureza_codigo !== natCode) return acc;
+      const belongsToGroup = r.grupo_id
+        ? r.grupo_id === grupo.id
+        : grupo.natureza_codigos.includes(r.natureza_codigo);
+      return belongsToGroup ? acc + (r.quantidade || 1) : acc;
+    }, 0);
+  };
+
+  const getTeamNatureGoal = (grupoId: string, equipe: string, natCode: string): number => {
+    const found = goals.find(
+      g => g.grupo_id === grupoId && g.equipe === equipe && (g.natureza_codigo || '') === natCode
+    );
     return found ? found.meta_quantidade : 0;
+  };
+
+  const getTeamGoal = (grupoId: string, equipe: string): number => {
+    const perNature = goals.filter(
+      g => g.grupo_id === grupoId && g.equipe === equipe && g.natureza_codigo && g.natureza_codigo !== ''
+    );
+    if (perNature.length > 0) {
+      return perNature.reduce((sum, g) => sum + (g.meta_quantidade || 0), 0);
+    }
+    const legacy = goals.find(
+      g => g.grupo_id === grupoId && g.equipe === equipe && (!g.natureza_codigo || g.natureza_codigo === '')
+    );
+    return legacy ? legacy.meta_quantidade : 0;
   };
 
   // KPIs Gerais
@@ -389,21 +418,23 @@ export default function OperacoesPage() {
   // HANDLERS: METAS POR EQUIPE NO GRUPO
   // ==========================================
   const openGoalsModal = (g: OperationGroup) => {
-    const draft: Record<string, number> = {};
+    const draft: Record<string, Record<string, number>> = {};
     teams.forEach(eq => {
-      draft[eq] = getTeamGoal(g.id, eq);
+      draft[eq] = {};
+      g.natureza_codigos.forEach(code => {
+        draft[eq][code] = getTeamNatureGoal(g.id, eq, code);
+      });
     });
     setGoalsDraft(draft);
+    setGoalsModalTeamSearch('');
     setGoalsModalGroup(g);
   };
 
   const handleSaveGroupGoals = (e: React.FormEvent) => {
     e.preventDefault();
     if (!goalsModalGroup) return;
-    teams.forEach(eq => {
-      operationsStorage.setTeamGoal(goalsModalGroup.id, eq, mes, ano, goalsDraft[eq] || 0);
-    });
-    showToast(`Metas do grupo "${goalsModalGroup.nome}" salvas para ${MONTH_NAMES[mes - 1]}/${ano}!`);
+    operationsStorage.saveGroupMatrixGoals(goalsModalGroup.id, mes, ano, goalsDraft);
+    showToast(`Metas por operação do grupo "${goalsModalGroup.nome}" salvas para ${MONTH_NAMES[mes - 1]}/${ano}!`);
     setGoalsModalGroup(null);
     loadData();
   };
@@ -977,59 +1008,157 @@ export default function OperacoesPage() {
                                   const faltam = Math.max(0, meta - real);
                                   const pct = meta > 0 ? Math.min(100, Math.round((real / meta) * 100)) : real > 0 ? 100 : 0;
                                   const completed = meta > 0 && real >= meta;
+                                  const rowKey = `${grp.id}::${eq}`;
+                                  const isExpanded = Boolean(expandedTeamRows[rowKey]);
+
+                                  const natureBreakdown = grp.natureza_codigos
+                                    .map(code => ({
+                                      code,
+                                      desc: naturesMap.get(code)?.descricao || code,
+                                      meta: getTeamNatureGoal(grp.id, eq, code),
+                                      real: getRealizedByNatureCount(grp, eq, code),
+                                    }))
+                                    .filter(item => item.meta > 0 || item.real > 0);
 
                                   return (
-                                    <tr key={eq} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/30">
-                                      <td className="py-2.5 px-4 font-extrabold text-slate-900 dark:text-white">
-                                        <span className="inline-flex items-center px-2.5 py-0.5 rounded-lg bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-mono">
-                                          {eq}
-                                        </span>
-                                      </td>
-                                      <td className="py-2.5 px-4 text-center font-bold text-slate-700 dark:text-slate-300">
-                                        {meta}
-                                      </td>
-                                      <td className="py-2.5 px-4 text-center font-black text-emerald-600 dark:text-emerald-400">
-                                        {real}
-                                      </td>
-                                      <td className="py-2.5 px-4 text-center font-semibold text-slate-500 dark:text-slate-400">
-                                        {meta > 0 ? faltam : '—'}
-                                      </td>
-                                      <td className="py-2.5 px-4">
-                                        <div className="flex items-center space-x-2">
-                                          <div className="flex-1 h-2 bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden">
-                                            <div
-                                              className={`h-full transition-all duration-300 ${
-                                                completed ? 'bg-emerald-500' : colorCfg.bar
-                                              }`}
-                                              style={{ width: `${pct}%` }}
-                                            />
+                                    <React.Fragment key={eq}>
+                                      <tr
+                                        onClick={() =>
+                                          natureBreakdown.length > 0 &&
+                                          setExpandedTeamRows(prev => ({ ...prev, [rowKey]: !prev[rowKey] }))
+                                        }
+                                        className={`hover:bg-slate-50/70 dark:hover:bg-slate-800/30 ${
+                                          natureBreakdown.length > 0 ? 'cursor-pointer' : ''
+                                        }`}
+                                      >
+                                        <td className="py-2.5 px-4 font-extrabold text-slate-900 dark:text-white">
+                                          <div className="flex items-center space-x-2">
+                                            {natureBreakdown.length > 0 ? (
+                                              isExpanded ? (
+                                                <ChevronDown className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                                              ) : (
+                                                <ChevronRight className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                                              )
+                                            ) : (
+                                              <span className="w-3.5 shrink-0" />
+                                            )}
+                                            <span className="inline-flex items-center px-2.5 py-0.5 rounded-lg bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-mono">
+                                              {eq}
+                                            </span>
+                                            {natureBreakdown.length > 0 && (
+                                              <span className="text-[10px] font-semibold text-slate-400 hidden sm:inline">
+                                                ({natureBreakdown.length} {natureBreakdown.length === 1 ? 'operação' : 'operações'})
+                                              </span>
+                                            )}
                                           </div>
-                                          <span className="text-[11px] font-bold w-9 text-right text-slate-600 dark:text-slate-300">
-                                            {pct}%
-                                          </span>
-                                        </div>
-                                      </td>
-                                      <td className="py-2.5 px-4 text-right">
-                                        {completed ? (
-                                          <span className="inline-flex items-center space-x-1 px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300 text-[11px] font-bold">
-                                            <Check className="w-3 h-3" />
-                                            <span>Meta Batida</span>
-                                          </span>
-                                        ) : meta === 0 ? (
-                                          <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-400 text-[11px] font-semibold">
-                                            Sem Meta
-                                          </span>
-                                        ) : real > 0 ? (
-                                          <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300 text-[11px] font-bold">
-                                            Em Andamento
-                                          </span>
-                                        ) : (
-                                          <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-rose-100 text-rose-800 dark:bg-rose-950 dark:text-rose-300 text-[11px] font-bold">
-                                            Pendente
-                                          </span>
-                                        )}
-                                      </td>
-                                    </tr>
+                                        </td>
+                                        <td className="py-2.5 px-4 text-center font-bold text-slate-700 dark:text-slate-300">
+                                          {meta}
+                                        </td>
+                                        <td className="py-2.5 px-4 text-center font-black text-emerald-600 dark:text-emerald-400">
+                                          {real}
+                                        </td>
+                                        <td className="py-2.5 px-4 text-center font-semibold text-slate-500 dark:text-slate-400">
+                                          {meta > 0 ? faltam : '—'}
+                                        </td>
+                                        <td className="py-2.5 px-4">
+                                          <div className="flex items-center space-x-2">
+                                            <div className="flex-1 h-2 bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden">
+                                              <div
+                                                className={`h-full transition-all duration-300 ${
+                                                  completed ? 'bg-emerald-500' : colorCfg.bar
+                                                }`}
+                                                style={{ width: `${pct}%` }}
+                                              />
+                                            </div>
+                                            <span className="text-[11px] font-bold w-9 text-right text-slate-600 dark:text-slate-300">
+                                              {pct}%
+                                            </span>
+                                          </div>
+                                        </td>
+                                        <td className="py-2.5 px-4 text-right">
+                                          {completed ? (
+                                            <span className="inline-flex items-center space-x-1 px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300 text-[11px] font-bold">
+                                              <Check className="w-3 h-3" />
+                                              <span>Meta Batida</span>
+                                            </span>
+                                          ) : meta === 0 ? (
+                                            <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-400 text-[11px] font-semibold">
+                                              Sem Meta
+                                            </span>
+                                          ) : real > 0 ? (
+                                            <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300 text-[11px] font-bold">
+                                              Em Andamento
+                                            </span>
+                                          ) : (
+                                            <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-rose-100 text-rose-800 dark:bg-rose-950 dark:text-rose-300 text-[11px] font-bold">
+                                              Pendente
+                                            </span>
+                                          )}
+                                        </td>
+                                      </tr>
+                                      {isExpanded &&
+                                        natureBreakdown.map(nb => {
+                                          const nbFaltam = Math.max(0, nb.meta - nb.real);
+                                          const nbPct =
+                                            nb.meta > 0
+                                              ? Math.min(100, Math.round((nb.real / nb.meta) * 100))
+                                              : nb.real > 0
+                                              ? 100
+                                              : 0;
+                                          const nbDone = nb.meta > 0 && nb.real >= nb.meta;
+                                          return (
+                                            <tr
+                                              key={`${eq}-${nb.code}`}
+                                              className="bg-slate-50/80 dark:bg-slate-800/40 text-[11px]"
+                                            >
+                                              <td className="py-2 pl-11 pr-4 text-slate-600 dark:text-slate-300">
+                                                <span className="font-mono font-bold text-slate-800 dark:text-slate-100 mr-1.5">
+                                                  {nb.code}
+                                                </span>
+                                                <span className="text-slate-500 dark:text-slate-400">
+                                                  — {nb.desc}
+                                                </span>
+                                              </td>
+                                              <td className="py-2 px-4 text-center font-semibold text-slate-600 dark:text-slate-300">
+                                                {nb.meta}
+                                              </td>
+                                              <td className="py-2 px-4 text-center font-bold text-emerald-600 dark:text-emerald-400">
+                                                {nb.real}
+                                              </td>
+                                              <td className="py-2 px-4 text-center text-slate-500 dark:text-slate-400">
+                                                {nb.meta > 0 ? nbFaltam : '—'}
+                                              </td>
+                                              <td className="py-2 px-4">
+                                                <div className="flex items-center space-x-2">
+                                                  <div className="flex-1 h-1.5 bg-slate-200 dark:bg-slate-700 rounded-full overflow-hidden">
+                                                    <div
+                                                      className={`h-full ${nbDone ? 'bg-emerald-500' : colorCfg.bar}`}
+                                                      style={{ width: `${nbPct}%` }}
+                                                    />
+                                                  </div>
+                                                  <span className="w-9 text-right font-semibold text-slate-500">
+                                                    {nbPct}%
+                                                  </span>
+                                                </div>
+                                              </td>
+                                              <td className="py-2 px-4 text-right">
+                                                {nbDone ? (
+                                                  <span className="text-emerald-600 dark:text-emerald-400 font-bold">
+                                                    Concluída
+                                                  </span>
+                                                ) : nb.meta > 0 ? (
+                                                  <span className="text-amber-600 dark:text-amber-400 font-semibold">
+                                                    Restam {nbFaltam}
+                                                  </span>
+                                                ) : (
+                                                  <span className="text-slate-400">Extra</span>
+                                                )}
+                                              </td>
+                                            </tr>
+                                          );
+                                        })}
+                                    </React.Fragment>
                                   );
                                 })}
                               </tbody>
@@ -1192,15 +1321,26 @@ export default function OperacoesPage() {
                             </p>
                           ) : (
                             <div className="flex flex-wrap gap-1.5">
-                              {activeTeamGoals.map(({ eq, meta }) => (
-                                <span
-                                  key={eq}
-                                  className="inline-flex items-center space-x-1 px-2 py-0.5 rounded-lg bg-emerald-50 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 text-[11px] font-bold"
-                                >
-                                  <span className="font-mono">{eq}:</span>
-                                  <span>{meta}</span>
-                                </span>
-                              ))}
+                              {activeTeamGoals.map(({ eq, meta }) => {
+                                const parts = grp.natureza_codigos
+                                  .map(code => ({ code, q: getTeamNatureGoal(grp.id, eq, code) }))
+                                  .filter(p => p.q > 0);
+                                return (
+                                  <span
+                                    key={eq}
+                                    title={parts.map(p => `${p.code}: ${p.q}`).join(' | ')}
+                                    className="inline-flex items-center space-x-1 px-2 py-0.5 rounded-lg bg-emerald-50 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 text-[11px] font-bold"
+                                  >
+                                    <span className="font-mono">{eq}:</span>
+                                    <span>{meta}</span>
+                                    {parts.length > 0 && (
+                                      <span className="text-[10px] font-normal text-emerald-700/80 dark:text-emerald-300/80">
+                                        ({parts.map(p => `${p.code}:${p.q}`).join(', ')})
+                                      </span>
+                                    )}
+                                  </span>
+                                );
+                              })}
                             </div>
                           )}
                         </div>
@@ -1665,55 +1805,173 @@ export default function OperacoesPage() {
       )}
 
       {/* ===================================================================== */}
-      {/* MODAL: ALIMENTAR METAS POR EQUIPE DENTRO DO GRUPO */}
+      {/* MODAL: ALIMENTAR METAS POR EQUIPE E OPERAÇÃO DENTRO DO GRUPO */}
       {/* ===================================================================== */}
       {goalsModalGroup && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-xs p-4">
-          <div className="bg-white dark:bg-slate-900 rounded-2xl w-full max-w-2xl border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden max-h-[90vh] flex flex-col">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-xs p-3 sm:p-4">
+          <div className="bg-white dark:bg-slate-900 rounded-2xl w-full max-w-6xl border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden max-h-[92vh] flex flex-col">
             <div className="px-5 py-4 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
               <div>
                 <h3 className="text-sm font-extrabold text-slate-900 dark:text-white">
-                  Metas por Equipe — {goalsModalGroup.nome}
+                  Distribuição de Metas por Operação — {goalsModalGroup.nome}
                 </h3>
                 <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                  Defina a quantidade de operações que cada equipe da escala deve realizar em {MONTH_NAMES[mes - 1]}/{ano}
+                  Informe quantas operações de cada natureza cada equipe da escala deve realizar em {MONTH_NAMES[mes - 1]}/{ano}
                 </p>
               </div>
               <button onClick={() => setGoalsModalGroup(null)} className="text-slate-400 hover:text-slate-600">
                 <X className="w-4 h-4" />
               </button>
             </div>
-            <form onSubmit={handleSaveGroupGoals} className="p-5 space-y-4 overflow-y-auto flex-1">
-              <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-                {teams.map(eq => (
-                  <div
-                    key={eq}
-                    className="flex items-center justify-between bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2"
-                  >
-                    <span className="font-mono font-extrabold text-xs text-slate-900 dark:text-white">
-                      {eq}
-                    </span>
+            <form onSubmit={handleSaveGroupGoals} className="p-5 space-y-4 overflow-hidden flex flex-col flex-1">
+              {goalsModalGroup.natureza_codigos.length === 0 ? (
+                <div className="p-6 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 text-center space-y-2">
+                  <AlertCircle className="w-6 h-6 text-amber-500 mx-auto" />
+                  <p className="text-xs font-bold text-amber-800 dark:text-amber-300">
+                    Este grupo ainda não possui naturezas vinculadas.
+                  </p>
+                  <p className="text-[11px] text-amber-700 dark:text-amber-400">
+                    Feche este modal e clique em &quot;Vincular / Alterar&quot; no grupo para escolher as operações primeiro.
+                  </p>
+                </div>
+              ) : (
+                <>
+                  <div className="flex items-center space-x-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-1.5 max-w-xs">
+                    <Search className="w-3.5 h-3.5 text-slate-400" />
                     <input
-                      type="number"
-                      min={0}
-                      value={goalsDraft[eq] ?? 0}
-                      onChange={e =>
-                        setGoalsDraft(prev => ({
-                          ...prev,
-                          [eq]: Math.max(0, parseInt(e.target.value || '0', 10) || 0),
-                        }))
-                      }
-                      className="w-16 text-center px-2 py-1 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs font-bold focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                      type="text"
+                      value={goalsModalTeamSearch}
+                      onChange={e => setGoalsModalTeamSearch(e.target.value)}
+                      placeholder="Filtrar equipe (ex: EA1, PR1)..."
+                      className="bg-transparent text-xs w-full focus:outline-none"
                     />
                   </div>
-                ))}
-              </div>
+
+                  <div className="border border-slate-200 dark:border-slate-700 rounded-xl overflow-auto flex-1">
+                    <table className="w-full text-left border-collapse text-xs">
+                      <thead className="sticky top-0 z-20 bg-slate-100 dark:bg-slate-800 text-[11px] font-bold text-slate-600 dark:text-slate-300 border-b border-slate-200 dark:border-slate-700">
+                        <tr>
+                          <th className="py-2.5 px-3 sticky left-0 z-30 bg-slate-100 dark:bg-slate-800 border-r border-slate-200 dark:border-slate-700 min-w-[90px]">
+                            Equipe
+                          </th>
+                          {goalsModalGroup.natureza_codigos.map(code => {
+                            const nat = naturesMap.get(code);
+                            return (
+                              <th
+                                key={code}
+                                title={nat?.descricao || code}
+                                className="py-2 px-2 text-center min-w-[110px] border-r border-slate-200/70 dark:border-slate-700/70"
+                              >
+                                <div className="font-mono font-extrabold text-slate-900 dark:text-white">
+                                  {code}
+                                </div>
+                                <div className="text-[10px] font-normal text-slate-500 dark:text-slate-400 truncate max-w-[105px] mx-auto">
+                                  {nat?.descricao || ''}
+                                </div>
+                              </th>
+                            );
+                          })}
+                          <th className="py-2.5 px-3 text-center sticky right-0 z-30 bg-slate-100 dark:bg-slate-800 border-l border-slate-200 dark:border-slate-700 min-w-[75px]">
+                            Total
+                          </th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                        {teams
+                          .filter(eq =>
+                            !goalsModalTeamSearch.trim() ||
+                            eq.toLowerCase().includes(goalsModalTeamSearch.trim().toLowerCase())
+                          )
+                          .map(eq => {
+                            const rowTotal = goalsModalGroup.natureza_codigos.reduce(
+                              (sum, code) => sum + (goalsDraft[eq]?.[code] || 0),
+                              0
+                            );
+                            return (
+                              <tr key={eq} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
+                                <td className="py-2 px-3 sticky left-0 z-10 bg-white dark:bg-slate-900 border-r border-slate-200 dark:border-slate-700 font-mono font-extrabold text-slate-900 dark:text-white">
+                                  {eq}
+                                </td>
+                                {goalsModalGroup.natureza_codigos.map(code => (
+                                  <td
+                                    key={code}
+                                    className="py-1.5 px-2 text-center border-r border-slate-100 dark:border-slate-800"
+                                  >
+                                    <input
+                                      type="number"
+                                      min={0}
+                                      value={goalsDraft[eq]?.[code] ?? 0}
+                                      onChange={e => {
+                                        const val = Math.max(0, parseInt(e.target.value || '0', 10) || 0);
+                                        setGoalsDraft(prev => ({
+                                          ...prev,
+                                          [eq]: {
+                                            ...(prev[eq] || {}),
+                                            [code]: val,
+                                          },
+                                        }));
+                                      }}
+                                      className="w-16 text-center px-1.5 py-1 rounded-lg bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-bold focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                                    />
+                                  </td>
+                                ))}
+                                <td className="py-2 px-3 text-center sticky right-0 z-10 bg-white dark:bg-slate-900 border-l border-slate-200 dark:border-slate-700 font-black text-emerald-600 dark:text-emerald-400">
+                                  {rowTotal}
+                                </td>
+                              </tr>
+                            );
+                          })}
+                      </tbody>
+                      <tfoot className="sticky bottom-0 z-20 bg-slate-100 dark:bg-slate-800 border-t border-slate-200 dark:border-slate-700 font-extrabold text-xs">
+                        <tr>
+                          <td className="py-2 px-3 sticky left-0 z-30 bg-slate-100 dark:bg-slate-800 border-r border-slate-200 dark:border-slate-700">
+                            Total
+                          </td>
+                          {goalsModalGroup.natureza_codigos.map(code => {
+                            const colTotal = teams.reduce(
+                              (sum, eq) => sum + (goalsDraft[eq]?.[code] || 0),
+                              0
+                            );
+                            return (
+                              <td
+                                key={code}
+                                className="py-2 px-2 text-center border-r border-slate-200/70 dark:border-slate-700/70 text-slate-800 dark:text-slate-100"
+                              >
+                                {colTotal}
+                              </td>
+                            );
+                          })}
+                          <td className="py-2 px-3 text-center sticky right-0 z-30 bg-slate-100 dark:bg-slate-800 border-l border-slate-200 dark:border-slate-700 text-emerald-600 dark:text-emerald-400">
+                            {teams.reduce(
+                              (sum, eq) =>
+                                sum +
+                                goalsModalGroup.natureza_codigos.reduce(
+                                  (s, code) => s + (goalsDraft[eq]?.[code] || 0),
+                                  0
+                                ),
+                              0
+                            )}
+                          </td>
+                        </tr>
+                      </tfoot>
+                    </table>
+                  </div>
+                </>
+              )}
 
               <div className="flex items-center justify-between pt-2 border-t border-slate-100 dark:border-slate-800">
                 <span className="text-xs text-slate-500 dark:text-slate-400">
                   Total de metas no grupo:{' '}
                   <strong className="text-slate-900 dark:text-white">
-                    {Object.values(goalsDraft).reduce((a, b) => a + (b || 0), 0)}
+                    {teams.reduce(
+                      (sum, eq) =>
+                        sum +
+                        goalsModalGroup.natureza_codigos.reduce(
+                          (s, code) => s + (goalsDraft[eq]?.[code] || 0),
+                          0
+                        ),
+                      0
+                    )}
                   </strong>
                 </span>
                 <div className="flex space-x-2">
@@ -1724,12 +1982,14 @@ export default function OperacoesPage() {
                   >
                     Cancelar
                   </button>
-                  <button
-                    type="submit"
-                    className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold"
-                  >
-                    Salvar Metas
-                  </button>
+                  {goalsModalGroup.natureza_codigos.length > 0 && (
+                    <button
+                      type="submit"
+                      className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold"
+                    >
+                      Salvar Metas
+                    </button>
+                  )}
                 </div>
               </div>
             </form>

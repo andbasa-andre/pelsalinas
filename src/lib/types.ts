@@ -118,6 +118,7 @@ export interface OperationGroupTeamGoal {
   id: string;
   grupo_id: string;
   equipe: string;
+  natureza_codigo?: string;
   mes: number;
   ano: number;
   meta_quantidade: number;
