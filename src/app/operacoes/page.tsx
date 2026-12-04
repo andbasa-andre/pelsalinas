@@ -22,7 +22,6 @@ import {
   Link2,
   AlertCircle,
   Check,
-  Users,
   ChevronDown,
   ChevronRight,
   Clock,
