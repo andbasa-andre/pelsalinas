@@ -193,7 +193,7 @@ export default function OperacoesPage() {
     selectedTeams: [],
     natureQuantities: {},
     agendarDias: false,
-    horario_inicio: '18:00',
+    horario_inicio: '',
     horario_fim: '',
     observacoes: '',
     selectedDates: [],
@@ -573,7 +573,7 @@ export default function OperacoesPage() {
       selectedTeams: [],
       natureQuantities: buildNatureQuantitiesForGroup(grpId),
       agendarDias: false,
-      horario_inicio: '18:00',
+      horario_inicio: '',
       horario_fim: '',
       observacoes: '',
       selectedDates: [],
@@ -726,6 +726,10 @@ export default function OperacoesPage() {
 
   const handleSaveSchedules = (e: React.FormEvent) => {
     e.preventDefault();
+    if (scheduleStep < 4) {
+      handleNextScheduleStep();
+      return;
+    }
     if (!scheduleForm.grupo_id) {
       setScheduleError('Selecione o grupo de operações.');
       return;
@@ -746,10 +750,6 @@ export default function OperacoesPage() {
         setScheduleError(
           `A quantidade de dias selecionados (${scheduleForm.selectedDates.length}) deve ser exatamente igual à quantidade de operações informadas (${totalOperationsPerTeam}).`
         );
-        return;
-      }
-      if (!scheduleForm.horario_inicio) {
-        setScheduleError('Informe o horário de início.');
         return;
       }
     }
@@ -809,8 +809,10 @@ export default function OperacoesPage() {
       grupo_id: item.grupo_id,
       quantidade: 1,
       observacoes: item.observacoes
-        ? `[Cronograma ${item.horario_inicio}] ${item.observacoes}`
-        : `Cumprida conforme cronograma (${item.horario_inicio})`,
+        ? `${item.horario_inicio ? `[Cronograma ${item.horario_inicio}] ` : ''}${item.observacoes}`
+        : item.horario_inicio
+        ? `Cumprida conforme cronograma (${item.horario_inicio})`
+        : 'Cumprida conforme cronograma',
       registrado_por: currentUser.nome_guerra,
     });
     showToast('Operação marcada como realizada e contabilizada!');
@@ -2053,13 +2055,17 @@ export default function OperacoesPage() {
                               </div>
                             </td>
                             <td className="py-2.5 px-4 whitespace-nowrap">
-                              <span className="inline-flex items-center space-x-1 font-mono font-bold text-sky-700 dark:text-sky-300 bg-sky-50 dark:bg-sky-950/60 px-2 py-0.5 rounded-md border border-sky-200 dark:border-sky-800">
-                                <Clock className="w-3 h-3" />
-                                <span>
-                                  {item.horario_inicio}
-                                  {item.horario_fim ? ` - ${item.horario_fim}` : ''}
+                              {item.horario_inicio || item.horario_fim ? (
+                                <span className="inline-flex items-center space-x-1 font-mono font-bold text-sky-700 dark:text-sky-300 bg-sky-50 dark:bg-sky-950/60 px-2 py-0.5 rounded-md border border-sky-200 dark:border-sky-800">
+                                  <Clock className="w-3 h-3" />
+                                  <span>
+                                    {item.horario_inicio || '--:--'}
+                                    {item.horario_fim ? ` - ${item.horario_fim}` : ''}
+                                  </span>
                                 </span>
-                              </span>
+                              ) : (
+                                <span className="text-[11px] text-slate-400">Sem horário</span>
+                              )}
                             </td>
                             <td className="py-2.5 px-4">
                               <span className="inline-flex px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 font-mono font-bold border border-slate-200 dark:border-slate-700">
@@ -2744,11 +2750,10 @@ export default function OperacoesPage() {
                       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                         <div>
                           <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
-                            Horário Início *
+                            Horário Início (Opcional)
                           </label>
                           <input
                             type="time"
-                            required={scheduleForm.agendarDias}
                             value={scheduleForm.horario_inicio}
                             onChange={e => setScheduleForm(p => ({ ...p, horario_inicio: e.target.value }))}
                             className="w-full px-3 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs font-mono font-bold focus:outline-none focus:ring-2 focus:ring-sky-500"
@@ -2895,14 +2900,19 @@ export default function OperacoesPage() {
                 <div className="flex items-center space-x-2">
                   {scheduleStep < 4 ? (
                     <button
+                      key="wizard-next-btn"
                       type="button"
-                      onClick={handleNextScheduleStep}
+                      onClick={(e) => {
+                        e.preventDefault();
+                        handleNextScheduleStep();
+                      }}
                       className="px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-sm"
                     >
                       Avançar →
                     </button>
                   ) : (
                     <button
+                      key="wizard-submit-btn"
                       type="submit"
                       disabled={
                         scheduleForm.agendarDias &&
