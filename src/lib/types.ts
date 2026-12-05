@@ -157,3 +157,26 @@ export interface OperationScheduleItem {
   status: OperationScheduleStatus;
   created_at: string;
 }
+
+
+// ==========================================
+// MÓDULO CARTÃO PROGRAMA (ORDEM DE SERVIÇO)
+// ==========================================
+
+export type DemandPriority = 'NORMAL' | 'IMPORTANTE' | 'URGENTE';
+export type DemandRecurrence = 'UNICO_DIA' | 'VARIOS_DIAS' | 'FIXA';
+
+export interface ProgramCardDemand {
+  id: string;
+  equipe: string; // Nome da equipe ou 'TODAS'
+  titulo: string;
+  mensagem: string;
+  prioridade: DemandPriority;
+  tipo_recorrencia: DemandRecurrence;
+  data_inicio: string; // YYYY-MM-DD
+  data_fim?: string; // YYYY-MM-DD (para VARIOS_DIAS)
+  concluida_datas: string[]; // Datas (YYYY-MM-DD) em que foi marcada como cumprida/ciente
+  ativo: boolean;
+  criado_por?: string;
+  created_at: string;
+}

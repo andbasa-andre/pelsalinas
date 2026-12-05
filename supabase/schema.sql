@@ -167,3 +167,24 @@ CREATE TABLE IF NOT EXISTS public.operacoes_cronograma (
 ALTER TABLE public.operacoes_cronograma ENABLE ROW LEVEL SECURITY;
 
 CREATE POLICY "Permitir acesso anon/auth" ON public.operacoes_cronograma FOR ALL USING (true) WITH CHECK (true);
+
+
+-- 11. Tabela de Demandas / Orientações do Cartão Programa
+CREATE TABLE IF NOT EXISTS public.cartao_programa_demandas (
+  id TEXT PRIMARY KEY,
+  equipe TEXT NOT NULL,
+  titulo TEXT NOT NULL,
+  mensagem TEXT NOT NULL,
+  prioridade TEXT NOT NULL DEFAULT 'NORMAL' CHECK (prioridade IN ('NORMAL', 'IMPORTANTE', 'URGENTE')),
+  tipo_recorrencia TEXT NOT NULL DEFAULT 'UNICO_DIA' CHECK (tipo_recorrencia IN ('UNICO_DIA', 'VARIOS_DIAS', 'FIXA')),
+  data_inicio TEXT NOT NULL,
+  data_fim TEXT,
+  concluida_datas JSONB NOT NULL DEFAULT '[]'::jsonb,
+  ativo BOOLEAN DEFAULT true,
+  criado_por TEXT,
+  created_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+ALTER TABLE public.cartao_programa_demandas ENABLE ROW LEVEL SECURITY;
+
+CREATE POLICY "Permitir acesso anon/auth" ON public.cartao_programa_demandas FOR ALL USING (true) WITH CHECK (true);
