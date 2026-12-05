@@ -791,7 +791,7 @@ export default function EscalaPage() {
               className="inline-flex items-center space-x-1.5 px-3.5 py-1 rounded-full text-xs font-semibold text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white transition-colors"
             >
               <Target className="w-3.5 h-3.5" />
-              <span>Operações Policiais</span>
+              <span>Operações</span>
             </Link>
           </div>
 

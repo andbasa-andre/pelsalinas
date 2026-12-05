@@ -931,7 +931,7 @@ export default function OperacoesPage() {
             </Link>
             <span className="inline-flex items-center space-x-1.5 px-3.5 py-1 rounded-full text-xs font-bold bg-emerald-600 text-white shadow-sm">
               <Target className="w-3.5 h-3.5" />
-              <span>Operações Policiais</span>
+              <span>Operações</span>
             </span>
           </div>
 
@@ -983,7 +983,7 @@ export default function OperacoesPage() {
         <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
           <div>
             <h1 className="text-2xl font-black text-slate-900 dark:text-white tracking-tight">
-              Controle de Operações Policiais
+              Controle de Operações
             </h1>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
               Grupos de operações, naturezas vinculadas, metas por equipe da escala ({teams.length} equipes) e acompanhamento de realizadas
@@ -1709,7 +1709,7 @@ export default function OperacoesPage() {
                   Catálogo de Naturezas de Operações
                 </h2>
                 <p className="text-xs text-slate-500 dark:text-slate-400">
-                  Códigos e descrições das operações policiais que podem ser vinculadas aos grupos.
+                  Códigos e descrições das operações que podem ser vinculadas aos grupos.
                 </p>
               </div>
               <button
@@ -2360,7 +2360,7 @@ export default function OperacoesPage() {
           <div className="bg-white dark:bg-slate-900 rounded-2xl w-full max-w-lg border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden">
             <div className="px-5 py-4 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
               <h3 className="text-sm font-extrabold text-slate-900 dark:text-white">
-                Registrar Operação Policial Realizada
+                Registrar Operação Realizada
               </h3>
               <button onClick={() => setIsRecordModalOpen(false)} className="text-slate-400 hover:text-slate-600">
                 <X className="w-4 h-4" />
