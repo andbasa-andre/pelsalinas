@@ -16,12 +16,14 @@ import {
   Moon,
   ChevronLeft,
   ChevronRight,
+  ChevronDown,
   Trash2,
   X,
   Check,
   Repeat,
   CalendarDays,
   BarChart3,
+  Search,
 } from 'lucide-react';
 import { storage } from '@/lib/storage';
 import { operationsStorage } from '@/lib/operations-storage';
@@ -75,6 +77,9 @@ export default function CartaoProgramaPage() {
   const [selectedDate, setSelectedDate] = useState<string>(todayStr);
   const [selectedTeam, setSelectedTeam] = useState<string>('');
   const [viewMode, setViewMode] = useState<'ordem' | 'gerenciar'>('ordem');
+  const [showOnlyPendingGoals, setShowOnlyPendingGoals] = useState<boolean>(true);
+  const [goalSearch, setGoalSearch] = useState<string>('');
+  const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({});
 
   // Theme & User
   const [isDark, setIsDark] = useState(false);
@@ -517,31 +522,24 @@ export default function CartaoProgramaPage() {
         {/* ===================================================================== */}
         {viewMode === 'ordem' && (
           <div className="space-y-5">
-            {/* Barra de Seleção de Equipe e Data */}
-            <div className="bg-white dark:bg-slate-900 rounded-2xl p-4 border border-slate-200 dark:border-slate-800 shadow-xs flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+            {/* Barra Compacta de Seleção de Equipe e Data */}
+            <div className="bg-white dark:bg-slate-900 rounded-2xl px-4 py-3 border border-slate-200 dark:border-slate-800 shadow-xs flex flex-wrap items-center justify-between gap-3">
               {/* Seletor de Equipe */}
-              <div className="space-y-1.5">
-                <span className="text-[11px] font-extrabold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                  Selecione sua Equipe de Serviço
+              <div className="flex items-center space-x-3">
+                <span className="text-xs font-extrabold text-slate-600 dark:text-slate-300">
+                  Equipe de Serviço:
                 </span>
-                <div className="flex flex-wrap items-center gap-1.5">
-                  {teams.map(eq => {
-                    const active = selectedTeam === eq;
-                    return (
-                      <button
-                        key={eq}
-                        onClick={() => setSelectedTeam(eq)}
-                        className={`px-3 py-1.5 rounded-xl font-mono text-xs font-extrabold border transition-all ${
-                          active
-                            ? 'bg-emerald-600 text-white border-emerald-600 shadow-sm scale-[1.02]'
-                            : 'bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700'
-                        }`}
-                      >
-                        {eq}
-                      </button>
-                    );
-                  })}
-                </div>
+                <select
+                  value={selectedTeam}
+                  onChange={e => setSelectedTeam(e.target.value)}
+                  className="px-3.5 py-1.5 rounded-xl bg-emerald-600 text-white font-mono text-xs font-extrabold shadow-xs focus:outline-none cursor-pointer"
+                >
+                  {teams.map(eq => (
+                    <option key={eq} value={eq} className="bg-white dark:bg-slate-900 text-slate-900 dark:text-white">
+                      {eq}
+                    </option>
+                  ))}
+                </select>
               </div>
 
               {/* Seletor de Data */}
@@ -822,22 +820,53 @@ export default function CartaoProgramaPage() {
                 </section>
               </div>
 
-              {/* COLUNA DIREITA (5 cols): METAS DE OPERAÇÕES DO MÊS DA EQUIPE */}
+              {/* COLUNA DIREITA (5 cols): METAS DE OPERAÇÕES DO MÊS (COMPACTO) */}
               <div className="lg:col-span-5">
                 <section className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-xs overflow-hidden">
-                  <div className="px-4 py-3.5 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
-                    <div className="flex items-center space-x-2">
-                      <Target className="w-4 h-4 text-emerald-500" />
-                      <h2 className="text-sm font-extrabold text-slate-900 dark:text-white">
-                        Metas do Mês ({MONTH_NAMES[selMonth - 1]}) — {selectedTeam}
-                      </h2>
+                  <div className="px-4 py-3 border-b border-slate-100 dark:border-slate-800 space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center space-x-2">
+                        <Target className="w-4 h-4 text-emerald-500" />
+                        <h2 className="text-sm font-extrabold text-slate-900 dark:text-white">
+                          Metas de {MONTH_NAMES[selMonth - 1]} ({selectedTeam})
+                        </h2>
+                      </div>
+                      <div className="flex items-center bg-slate-100 dark:bg-slate-800 p-0.5 rounded-lg text-[11px] font-bold">
+                        <button
+                          onClick={() => setShowOnlyPendingGoals(true)}
+                          className={`px-2 py-0.5 rounded-md transition-colors ${
+                            showOnlyPendingGoals
+                              ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-2xs'
+                              : 'text-slate-500 dark:text-slate-400'
+                          }`}
+                        >
+                          Pendentes
+                        </button>
+                        <button
+                          onClick={() => setShowOnlyPendingGoals(false)}
+                          className={`px-2 py-0.5 rounded-md transition-colors ${
+                            !showOnlyPendingGoals
+                              ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-2xs'
+                              : 'text-slate-500 dark:text-slate-400'
+                          }`}
+                        >
+                          Todas
+                        </button>
+                      </div>
                     </div>
-                    <Link
-                      href="/operacoes"
-                      className="text-xs font-bold text-emerald-600 dark:text-emerald-400 hover:underline"
-                    >
-                      Painel Completo
-                    </Link>
+
+                    {teamMonthlyGoals.length > 0 && (
+                      <div className="flex items-center space-x-2 bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 rounded-lg px-2.5 py-1">
+                        <Search className="w-3.5 h-3.5 text-slate-400" />
+                        <input
+                          type="text"
+                          value={goalSearch}
+                          onChange={e => setGoalSearch(e.target.value)}
+                          placeholder="Filtrar operação por código ou nome..."
+                          className="bg-transparent text-xs w-full focus:outline-none"
+                        />
+                      </div>
+                    )}
                   </div>
 
                   {teamMonthlyGoals.length === 0 ? (
@@ -846,74 +875,109 @@ export default function CartaoProgramaPage() {
                       {MONTH_NAMES[selMonth - 1]}/{selYear}.
                     </div>
                   ) : (
-                    <div className="divide-y divide-slate-100 dark:divide-slate-800">
-                      {teamMonthlyGoals.map(({ grupo, items, totalMeta, totalReal }) => (
-                        <div key={grupo.id} className="p-4 space-y-3">
-                          <div className="flex items-center justify-between">
-                            <h3 className="text-xs font-extrabold text-slate-900 dark:text-white uppercase tracking-wide">
-                              {grupo.nome}
-                            </h3>
-                            <span className="text-[11px] font-bold text-emerald-600 dark:text-emerald-400">
-                              {totalReal} / {totalMeta} realizadas
-                            </span>
-                          </div>
+                    <div className="divide-y divide-slate-100 dark:divide-slate-800 max-h-[620px] overflow-y-auto">
+                      {teamMonthlyGoals.map(({ grupo, items, totalMeta, totalReal }) => {
+                        const q = goalSearch.trim().toLowerCase();
+                        const visibleItems = items.filter(it => {
+                          if (showOnlyPendingGoals && it.realizado >= it.meta) return false;
+                          if (!q) return true;
+                          return (
+                            it.codigo.toLowerCase().includes(q) ||
+                            it.descricao.toLowerCase().includes(q)
+                          );
+                        });
+                        if (visibleItems.length === 0) return null;
+                        const isCollapsed = Boolean(collapsedGroups[grupo.id]);
 
-                          <div className="space-y-2.5">
-                            {items.map((it, idx) => {
-                              const pct = it.meta > 0 ? Math.min(100, Math.round((it.realizado / it.meta) * 100)) : 0;
-                              const done = it.realizado >= it.meta;
-                              const faltam = Math.max(0, it.meta - it.realizado);
-                              return (
-                                <div
-                                  key={`${grupo.id}-${it.codigo || idx}`}
-                                  className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700/80 space-y-2"
-                                >
-                                  <div className="flex items-start justify-between gap-2">
-                                    <div className="text-xs leading-snug">
+                        return (
+                          <div key={grupo.id}>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setCollapsedGroups(prev => ({ ...prev, [grupo.id]: !prev[grupo.id] }))
+                              }
+                              className="w-full px-4 py-2 bg-slate-50/80 dark:bg-slate-800/50 hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center justify-between text-left"
+                            >
+                              <div className="flex items-center space-x-1.5">
+                                {isCollapsed ? (
+                                  <ChevronRight className="w-3.5 h-3.5 text-slate-400" />
+                                ) : (
+                                  <ChevronDown className="w-3.5 h-3.5 text-slate-400" />
+                                )}
+                                <span className="text-[11px] font-extrabold text-slate-800 dark:text-slate-100 uppercase tracking-wide">
+                                  {grupo.nome}
+                                </span>
+                              </div>
+                              <span className="text-[11px] font-bold text-emerald-600 dark:text-emerald-400">
+                                {totalReal}/{totalMeta}
+                              </span>
+                            </button>
+
+                            {!isCollapsed && (
+                              <div className="divide-y divide-slate-100 dark:divide-slate-800/70">
+                                {visibleItems.map((it, idx) => {
+                                  const pct =
+                                    it.meta > 0
+                                      ? Math.min(100, Math.round((it.realizado / it.meta) * 100))
+                                      : 0;
+                                  const done = it.realizado >= it.meta;
+                                  return (
+                                    <div
+                                      key={`${grupo.id}-${it.codigo || idx}`}
+                                      className="px-4 py-2 flex items-center justify-between gap-2.5 hover:bg-slate-50/60 dark:hover:bg-slate-800/30"
+                                    >
+                                      <div className="min-w-0 flex-1">
+                                        <div
+                                          title={`${it.codigo ? `${it.codigo} — ` : ''}${it.descricao}`}
+                                          className="text-xs truncate"
+                                        >
+                                          {it.codigo && (
+                                            <span className="font-mono font-extrabold text-slate-900 dark:text-white mr-1.5">
+                                              {it.codigo}
+                                            </span>
+                                          )}
+                                          <span className="text-slate-600 dark:text-slate-300">
+                                            {it.descricao}
+                                          </span>
+                                        </div>
+                                        <div className="flex items-center space-x-2 mt-1">
+                                          <div className="flex-1 h-1.5 bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden">
+                                            <div
+                                              className={`h-full transition-all duration-300 ${
+                                                done ? 'bg-emerald-500' : 'bg-sky-500'
+                                              }`}
+                                              style={{ width: `${pct}%` }}
+                                            />
+                                          </div>
+                                          <span className="text-[10px] font-bold text-slate-500 dark:text-slate-400 tabular-nums whitespace-nowrap">
+                                            {it.realizado}/{it.meta}
+                                          </span>
+                                        </div>
+                                      </div>
+
                                       {it.codigo && (
-                                        <span className="font-mono font-extrabold text-slate-900 dark:text-white mr-1.5">
-                                          {it.codigo}
-                                        </span>
+                                        <button
+                                          onClick={() => handleQuickRegisterOperation(grupo.id, it.codigo)}
+                                          title="Registrar +1 realizada hoje"
+                                          className="shrink-0 px-2 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold"
+                                        >
+                                          +1
+                                        </button>
                                       )}
-                                      <span className="font-semibold text-slate-700 dark:text-slate-200">
-                                        {it.descricao}
-                                      </span>
                                     </div>
-                                    {it.codigo && (
-                                      <button
-                                        onClick={() => handleQuickRegisterOperation(grupo.id, it.codigo)}
-                                        title="Registrar +1 operação realizada hoje"
-                                        className="shrink-0 px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold"
-                                      >
-                                        +1 Feita
-                                      </button>
-                                    )}
-                                  </div>
-
-                                  <div className="flex items-center space-x-2">
-                                    <div className="flex-1 h-2 bg-slate-200 dark:bg-slate-700 rounded-full overflow-hidden">
-                                      <div
-                                        className={`h-full transition-all duration-300 ${
-                                          done ? 'bg-emerald-500' : 'bg-sky-500'
-                                        }`}
-                                        style={{ width: `${pct}%` }}
-                                      />
-                                    </div>
-                                    <span className="text-[11px] font-bold text-slate-600 dark:text-slate-300 whitespace-nowrap">
-                                      {it.realizado}/{it.meta}{' '}
-                                      {done ? (
-                                        <span className="text-emerald-600 dark:text-emerald-400">(Batida)</span>
-                                      ) : (
-                                        <span className="text-amber-600 dark:text-amber-400">(Faltam {faltam})</span>
-                                      )}
-                                    </span>
-                                  </div>
-                                </div>
-                              );
-                            })}
+                                  );
+                                })}
+                              </div>
+                            )}
                           </div>
-                        </div>
-                      ))}
+                        );
+                      })}
+                      {showOnlyPendingGoals &&
+                        teamMonthlyGoals.every(({ items }) => items.every(it => it.realizado >= it.meta)) && (
+                          <div className="p-6 text-center text-xs text-emerald-600 dark:text-emerald-400 font-bold">
+                            Todas as metas do mês foram batidas para {selectedTeam}!
+                          </div>
+                        )}
                     </div>
                   )}
                 </section>
