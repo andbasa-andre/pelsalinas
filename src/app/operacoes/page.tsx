@@ -175,8 +175,9 @@ export default function OperacoesPage() {
   });
   const [recordError, setRecordError] = useState<string | null>(null);
 
-  // Modals: Distribuição de Metas & Cronograma (Unificado)
+  // Modals: Distribuição de Metas & Cronograma (Wizard 4 etapas)
   const [isScheduleModalOpen, setIsScheduleModalOpen] = useState(false);
+  const [scheduleStep, setScheduleStep] = useState<1 | 2 | 3 | 4>(1);
   const [scheduleForm, setScheduleForm] = useState<{
     grupo_id: string;
     selectedTeams: string[];
@@ -558,12 +559,14 @@ export default function OperacoesPage() {
     return map;
   };
 
+  const totalOperationsPerTeam = useMemo(
+    () => Object.values(scheduleForm.natureQuantities).reduce((a, b) => a + (b || 0), 0),
+    [scheduleForm.natureQuantities]
+  );
+
   const openScheduleModal = (preselectedGroupId?: string) => {
     const grp = preselectedGroupId ? groupsMap.get(preselectedGroupId) : groups[0];
     const grpId = grp?.id || '';
-    const defaultDate = `${ano}-${String(mes).padStart(2, '0')}-${String(
-      Math.min(now.getDate(), daysInSelectedMonth)
-    ).padStart(2, '0')}`;
 
     setScheduleForm({
       grupo_id: grpId,
@@ -573,9 +576,10 @@ export default function OperacoesPage() {
       horario_inicio: '18:00',
       horario_fim: '',
       observacoes: '',
-      selectedDates: [defaultDate],
+      selectedDates: [],
       selectedWeekdays: [],
     });
+    setScheduleStep(preselectedGroupId ? 2 : 1);
     setScheduleError(null);
     setIsScheduleModalOpen(true);
   };
@@ -610,8 +614,15 @@ export default function OperacoesPage() {
   };
 
   const toggleScheduleDate = (dateStr: string) => {
+    setScheduleError(null);
     setScheduleForm(prev => {
       const exists = prev.selectedDates.includes(dateStr);
+      if (!exists && prev.selectedDates.length >= totalOperationsPerTeam) {
+        setScheduleError(
+          `Limite atingido: você informou ${totalOperationsPerTeam} operação(ões), portanto só pode selecionar ${totalOperationsPerTeam} dia(s).`
+        );
+        return prev;
+      }
       const next = exists
         ? prev.selectedDates.filter(d => d !== dateStr)
         : [...prev.selectedDates, dateStr].sort();
@@ -620,20 +631,32 @@ export default function OperacoesPage() {
   };
 
   const toggleScheduleWeekday = (weekday: number) => {
+    setScheduleError(null);
     setScheduleForm(prev => {
       const exists = prev.selectedWeekdays.includes(weekday);
       const nextWeekdays = exists
         ? prev.selectedWeekdays.filter(w => w !== weekday)
         : [...prev.selectedWeekdays, weekday];
+      const allMatching = getDatesForWeekdays(nextWeekdays);
+      const limited =
+        allMatching.length > totalOperationsPerTeam
+          ? allMatching.slice(0, totalOperationsPerTeam)
+          : allMatching;
+      if (allMatching.length > totalOperationsPerTeam) {
+        setScheduleError(
+          `Foram encontrados ${allMatching.length} dias, mas como você informou ${totalOperationsPerTeam} operação(ões), selecionamos apenas os ${totalOperationsPerTeam} primeiros.`
+        );
+      }
       return {
         ...prev,
         selectedWeekdays: nextWeekdays,
-        selectedDates: getDatesForWeekdays(nextWeekdays),
+        selectedDates: limited,
       };
     });
   };
 
   const applySchedulePreset = (preset: 'FRIDAYS' | 'WEEKENDS' | 'ALL_DAYS' | 'CLEAR') => {
+    setScheduleError(null);
     if (preset === 'CLEAR') {
       setScheduleForm(prev => ({ ...prev, selectedWeekdays: [], selectedDates: [] }));
       return;
@@ -644,11 +667,61 @@ export default function OperacoesPage() {
         : preset === 'WEEKENDS'
         ? [0, 6]
         : [0, 1, 2, 3, 4, 5, 6];
+    const allMatching = getDatesForWeekdays(weekdays);
+    const limited =
+      allMatching.length > totalOperationsPerTeam
+        ? allMatching.slice(0, totalOperationsPerTeam)
+        : allMatching;
+    if (allMatching.length > totalOperationsPerTeam) {
+      setScheduleError(
+        `Foram encontrados ${allMatching.length} dias, mas como você informou ${totalOperationsPerTeam} operação(ões), selecionamos apenas os ${totalOperationsPerTeam} primeiros.`
+      );
+    }
     setScheduleForm(prev => ({
       ...prev,
       selectedWeekdays: weekdays,
-      selectedDates: getDatesForWeekdays(weekdays),
+      selectedDates: limited,
     }));
+  };
+
+  const handleNextScheduleStep = () => {
+    setScheduleError(null);
+    if (scheduleStep === 1) {
+      if (!scheduleForm.grupo_id) {
+        setScheduleError('Selecione um grupo de operações.');
+        return;
+      }
+      if ((groupsMap.get(scheduleForm.grupo_id)?.natureza_codigos.length || 0) === 0) {
+        setScheduleError('Este grupo não possui naturezas vinculadas. Vincule na aba "Grupos & Vínculos".');
+        return;
+      }
+      setScheduleStep(2);
+      return;
+    }
+    if (scheduleStep === 2) {
+      if (scheduleForm.selectedTeams.length === 0) {
+        setScheduleError('Selecione pelo menos uma equipe da escala.');
+        return;
+      }
+      setScheduleStep(3);
+      return;
+    }
+    if (scheduleStep === 3) {
+      if (totalOperationsPerTeam <= 0) {
+        setScheduleError('Informe a quantidade (maior que 0) para pelo menos uma natureza.');
+        return;
+      }
+      setScheduleForm(prev => ({
+        ...prev,
+        selectedDates: prev.selectedDates.slice(0, totalOperationsPerTeam),
+      }));
+      setScheduleStep(4);
+    }
+  };
+
+  const handlePrevScheduleStep = () => {
+    setScheduleError(null);
+    setScheduleStep(prev => (prev > 1 ? ((prev - 1) as 1 | 2 | 3 | 4) : 1));
   };
 
   const handleSaveSchedules = (e: React.FormEvent) => {
@@ -669,8 +742,10 @@ export default function OperacoesPage() {
     }
 
     if (scheduleForm.agendarDias) {
-      if (scheduleForm.selectedDates.length === 0) {
-        setScheduleError('Selecione pelo menos um dia do mês para agendar.');
+      if (scheduleForm.selectedDates.length !== totalOperationsPerTeam) {
+        setScheduleError(
+          `A quantidade de dias selecionados (${scheduleForm.selectedDates.length}) deve ser exatamente igual à quantidade de operações informadas (${totalOperationsPerTeam}).`
+        );
         return;
       }
       if (!scheduleForm.horario_inicio) {
@@ -688,21 +763,27 @@ export default function OperacoesPage() {
       scheduleForm.natureQuantities
     );
 
-    // 2. Se optou por agendar dias e horários, cria os registros no cronograma
+    // 2. Se optou por agendar dias e horários, distribui os dias selecionados pelas naturezas informadas
     if (scheduleForm.agendarDias) {
+      const expandedNatures: string[] = [];
+      activeNatures.forEach(([natCode, qty]) => {
+        for (let i = 0; i < qty; i++) {
+          expandedNatures.push(natCode);
+        }
+      });
+
       const items: Omit<OperationScheduleItem, 'id' | 'mes' | 'ano' | 'created_at' | 'status'>[] = [];
       scheduleForm.selectedTeams.forEach(eq => {
-        activeNatures.forEach(([natCode]) => {
-          scheduleForm.selectedDates.forEach(dateStr => {
-            items.push({
-              grupo_id: scheduleForm.grupo_id,
-              equipe: eq,
-              natureza_codigo: natCode,
-              data: dateStr,
-              horario_inicio: scheduleForm.horario_inicio,
-              horario_fim: scheduleForm.horario_fim || undefined,
-              observacoes: scheduleForm.observacoes.trim() || undefined,
-            });
+        scheduleForm.selectedDates.forEach((dateStr, idx) => {
+          const natCode = expandedNatures[idx] || activeNatures[0][0];
+          items.push({
+            grupo_id: scheduleForm.grupo_id,
+            equipe: eq,
+            natureza_codigo: natCode,
+            data: dateStr,
+            horario_inicio: scheduleForm.horario_inicio,
+            horario_fim: scheduleForm.horario_fim || undefined,
+            observacoes: scheduleForm.observacoes.trim() || undefined,
           });
         });
       });
@@ -2420,18 +2501,18 @@ export default function OperacoesPage() {
       )}
 
       {/* ===================================================================== */}
-      {/* MODAL UNIFICADO: DISTRIBUIÇÃO DE METAS & CRONOGRAMA */}
+      {/* MODAL WIZARD: DISTRIBUIÇÃO DE METAS & CRONOGRAMA (4 ETAPAS) */}
       {/* ===================================================================== */}
       {isScheduleModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-xs p-3 sm:p-4">
-          <div className="bg-white dark:bg-slate-900 rounded-2xl w-full max-w-3xl border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden max-h-[92vh] flex flex-col">
+          <div className="bg-white dark:bg-slate-900 rounded-2xl w-full max-w-2xl border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden max-h-[92vh] flex flex-col">
             <div className="px-5 py-4 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
               <div>
                 <h3 className="text-sm font-extrabold text-slate-900 dark:text-white">
                   Distribuir Metas &amp; Cronograma — {MONTH_NAMES[mes - 1]}/{ano}
                 </h3>
                 <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                  1) Escolha o grupo · 2) Selecione uma ou mais equipes · 3) Defina as quantidades por natureza · 4) Escolha se deseja agendar dias/horários
+                  Etapa {scheduleStep} de 4
                 </p>
               </div>
               <button onClick={() => setIsScheduleModalOpen(false)} className="text-slate-400 hover:text-slate-600">
@@ -2439,96 +2520,147 @@ export default function OperacoesPage() {
               </button>
             </div>
 
-            <form onSubmit={handleSaveSchedules} className="p-5 space-y-5 overflow-y-auto flex-1">
+            {/* Stepper Header */}
+            <div className="px-5 py-3 bg-slate-50 dark:bg-slate-800/60 border-b border-slate-100 dark:border-slate-800 grid grid-cols-4 gap-2">
+              {[
+                { step: 1, label: '1. Grupo' },
+                { step: 2, label: '2. Equipes' },
+                { step: 3, label: '3. Quantidades' },
+                { step: 4, label: '4. Agenda' },
+              ].map(s => {
+                const isActive = scheduleStep === s.step;
+                const isDone = scheduleStep > s.step;
+                return (
+                  <div
+                    key={s.step}
+                    className={`flex items-center justify-center py-1.5 px-2 rounded-lg text-[11px] font-bold border transition-colors ${
+                      isActive
+                        ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
+                        : isDone
+                        ? 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/60 dark:text-emerald-300 dark:border-emerald-800'
+                        : 'bg-white dark:bg-slate-900 text-slate-400 border-slate-200 dark:border-slate-700'
+                    }`}
+                  >
+                    {isDone && <Check className="w-3 h-3 mr-1 shrink-0" />}
+                    <span className="truncate">{s.label}</span>
+                  </div>
+                );
+              })}
+            </div>
+
+            <form onSubmit={handleSaveSchedules} className="p-5 space-y-4 overflow-y-auto flex-1">
               {scheduleError && (
                 <div className="p-2.5 rounded-xl bg-rose-50 dark:bg-rose-950/60 border border-rose-200 dark:border-rose-800 text-xs text-rose-700 dark:text-rose-300 font-semibold">
                   {scheduleError}
                 </div>
               )}
 
-              {/* PASSO 1: GRUPO DE OPERAÇÕES */}
-              <div>
-                <label className="block text-xs font-extrabold text-slate-800 dark:text-slate-100 mb-1.5">
-                  1. Grupo de Operações *
-                </label>
-                <select
-                  required
-                  value={scheduleForm.grupo_id}
-                  onChange={e => handleChangeScheduleGroup(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-bold focus:outline-none focus:ring-2 focus:ring-sky-500"
-                >
-                  {groups.length === 0 && <option value="">Nenhum grupo cadastrado</option>}
-                  {groups.map(g => (
-                    <option key={g.id} value={g.id}>
-                      {g.nome} ({g.natureza_codigos.length} naturezas)
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              {/* PASSO 2: SELEÇÃO MÚLTIPLA DE EQUIPES */}
-              <div>
-                <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5">
-                  <label className="text-xs font-extrabold text-slate-800 dark:text-slate-100">
-                    2. Equipes da Escala ({scheduleForm.selectedTeams.length} selecionada(s)) *
+              {/* ETAPA 1: GRUPO DE OPERAÇÕES */}
+              {scheduleStep === 1 && (
+                <div className="space-y-3">
+                  <label className="block text-xs font-extrabold text-slate-800 dark:text-slate-100">
+                    Selecione o Grupo de Operações *
                   </label>
-                  <div className="flex items-center space-x-2">
-                    <button
-                      type="button"
-                      onClick={() => setScheduleForm(p => ({ ...p, selectedTeams: [...teams] }))}
-                      className="text-[11px] font-bold text-sky-600 dark:text-sky-400 hover:underline"
-                    >
-                      Selecionar Todas
-                    </button>
-                    <span className="text-slate-300 dark:text-slate-700">|</span>
-                    <button
-                      type="button"
-                      onClick={() => setScheduleForm(p => ({ ...p, selectedTeams: [] }))}
-                      className="text-[11px] font-bold text-slate-500 hover:underline"
-                    >
-                      Limpar
-                    </button>
+                  <div className="grid grid-cols-1 gap-2 max-h-72 overflow-y-auto pr-1">
+                    {groups.length === 0 ? (
+                      <div className="p-4 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 text-xs text-amber-800 dark:text-amber-300">
+                        Nenhum grupo cadastrado ainda. Crie um grupo na aba &quot;Grupos &amp; Vínculos&quot;.
+                      </div>
+                    ) : (
+                      groups.map(g => {
+                        const selected = scheduleForm.grupo_id === g.id;
+                        return (
+                          <button
+                            key={g.id}
+                            type="button"
+                            onClick={() => handleChangeScheduleGroup(g.id)}
+                            className={`p-3.5 rounded-xl border text-left transition-colors flex items-center justify-between ${
+                              selected
+                                ? 'bg-emerald-50 dark:bg-emerald-950/50 border-emerald-500 text-emerald-900 dark:text-emerald-100'
+                                : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800'
+                            }`}
+                          >
+                            <div>
+                              <div className="text-xs font-extrabold">{g.nome}</div>
+                              <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                                {g.natureza_codigos.length} natureza(s) vinculada(s)
+                              </div>
+                            </div>
+                            {selected && <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />}
+                          </button>
+                        );
+                      })
+                    )}
                   </div>
                 </div>
-                <div className="flex flex-wrap gap-1.5 p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700">
-                  {teams.map(eq => {
-                    const selected = scheduleForm.selectedTeams.includes(eq);
-                    return (
-                      <button
-                        key={eq}
-                        type="button"
-                        onClick={() => toggleTeamInScheduleForm(eq)}
-                        className={`px-3 py-1.5 rounded-lg font-mono text-xs font-bold border transition-colors ${
-                          selected
-                            ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
-                            : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800'
-                        }`}
-                      >
-                        {eq}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
+              )}
 
-              {/* PASSO 3: QUANTIDADE DE CADA NATUREZA DO GRUPO */}
-              <div>
-                <label className="block text-xs font-extrabold text-slate-800 dark:text-slate-100 mb-1.5">
-                  3. Quantidade de cada Natureza que {scheduleForm.selectedTeams.length > 1 ? 'cada equipe selecionada' : 'a equipe'} irá realizar *
-                </label>
-                {(groupsMap.get(scheduleForm.grupo_id)?.natureza_codigos.length || 0) === 0 ? (
-                  <div className="p-4 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 text-xs text-amber-800 dark:text-amber-300">
-                    Este grupo não possui naturezas vinculadas. Vincule as naturezas na aba &quot;Grupos &amp; Vínculos&quot; primeiro.
+              {/* ETAPA 2: SELEÇÃO MÚLTIPLA DE EQUIPES */}
+              {scheduleStep === 2 && (
+                <div className="space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <label className="text-xs font-extrabold text-slate-800 dark:text-slate-100">
+                      Selecione as Equipes da Escala ({scheduleForm.selectedTeams.length} selecionada(s)) *
+                    </label>
+                    <div className="flex items-center space-x-2">
+                      <button
+                        type="button"
+                        onClick={() => setScheduleForm(p => ({ ...p, selectedTeams: [...teams] }))}
+                        className="text-[11px] font-bold text-sky-600 dark:text-sky-400 hover:underline"
+                      >
+                        Selecionar Todas
+                      </button>
+                      <span className="text-slate-300 dark:text-slate-700">|</span>
+                      <button
+                        type="button"
+                        onClick={() => setScheduleForm(p => ({ ...p, selectedTeams: [] }))}
+                        className="text-[11px] font-bold text-slate-500 hover:underline"
+                      >
+                        Limpar
+                      </button>
+                    </div>
                   </div>
-                ) : (
-                  <div className="border border-slate-200 dark:border-slate-700 rounded-xl divide-y divide-slate-100 dark:divide-slate-800 max-h-56 overflow-y-auto">
+                  <div className="flex flex-wrap gap-2 p-4 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700">
+                    {teams.map(eq => {
+                      const selected = scheduleForm.selectedTeams.includes(eq);
+                      return (
+                        <button
+                          key={eq}
+                          type="button"
+                          onClick={() => toggleTeamInScheduleForm(eq)}
+                          className={`px-3.5 py-2 rounded-xl font-mono text-xs font-bold border transition-colors ${
+                            selected
+                              ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
+                              : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800'
+                          }`}
+                        >
+                          {eq}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {/* ETAPA 3: QUANTIDADE POR NATUREZA */}
+              {scheduleStep === 3 && (
+                <div className="space-y-3">
+                  <div className="flex items-center justify-between">
+                    <label className="text-xs font-extrabold text-slate-800 dark:text-slate-100">
+                      Quantidade de cada Natureza ({scheduleForm.selectedTeams.join(', ')}) *
+                    </label>
+                    <span className="text-xs font-bold text-emerald-600 dark:text-emerald-400">
+                      Total: {totalOperationsPerTeam} operação(ões)
+                    </span>
+                  </div>
+                  <div className="border border-slate-200 dark:border-slate-700 rounded-xl divide-y divide-slate-100 dark:divide-slate-800 max-h-72 overflow-y-auto">
                     {groupsMap.get(scheduleForm.grupo_id)?.natureza_codigos.map(code => {
                       const nat = naturesMap.get(code);
                       const qty = scheduleForm.natureQuantities[code] ?? 0;
                       return (
                         <div
                           key={code}
-                          className={`flex items-center justify-between gap-3 px-3.5 py-2 text-xs ${
+                          className={`flex items-center justify-between gap-3 px-3.5 py-2.5 text-xs ${
                             qty > 0 ? 'bg-emerald-50/50 dark:bg-emerald-950/20' : ''
                           }`}
                         >
@@ -2560,212 +2692,227 @@ export default function OperacoesPage() {
                       );
                     })}
                   </div>
-                )}
-              </div>
-
-              {/* PASSO 4: AGENDAR DIAS OU APENAS DEFINIR QUANTIDADE */}
-              <div className="space-y-3">
-                <label className="block text-xs font-extrabold text-slate-800 dark:text-slate-100">
-                  4. Deseja agendar os dias e horários ou apenas definir a quantidade para o mês?
-                </label>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                  <button
-                    type="button"
-                    onClick={() => setScheduleForm(p => ({ ...p, agendarDias: false }))}
-                    className={`p-3 rounded-xl border text-left transition-colors ${
-                      !scheduleForm.agendarDias
-                        ? 'bg-emerald-50 dark:bg-emerald-950/50 border-emerald-500 text-emerald-900 dark:text-emerald-200'
-                        : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
-                    }`}
-                  >
-                    <div className="text-xs font-extrabold">Apenas definir a quantidade no mês</div>
-                    <div className="text-[11px] opacity-80 mt-0.5">
-                      Lança a meta mensal para as equipes selecionadas, sem data fixa.
-                    </div>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => setScheduleForm(p => ({ ...p, agendarDias: true }))}
-                    className={`p-3 rounded-xl border text-left transition-colors ${
-                      scheduleForm.agendarDias
-                        ? 'bg-sky-50 dark:bg-sky-950/50 border-sky-500 text-sky-900 dark:text-sky-200'
-                        : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
-                    }`}
-                  >
-                    <div className="text-xs font-extrabold">Agendar dias e horários no Cronograma</div>
-                    <div className="text-[11px] opacity-80 mt-0.5">
-                      Define a meta mensal e agenda os dias específicos (ou replica nas sextas/FDS).
-                    </div>
-                  </button>
                 </div>
+              )}
 
-                {scheduleForm.agendarDias && (
-                  <div className="space-y-3 p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700">
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                      <div>
-                        <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
-                          Horário Início *
-                        </label>
-                        <input
-                          type="time"
-                          required={scheduleForm.agendarDias}
-                          value={scheduleForm.horario_inicio}
-                          onChange={e => setScheduleForm(p => ({ ...p, horario_inicio: e.target.value }))}
-                          className="w-full px-3 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs font-mono font-bold focus:outline-none focus:ring-2 focus:ring-sky-500"
-                        />
+              {/* ETAPA 4: AGENDAR DIAS OU APENAS QUANTIDADE */}
+              {scheduleStep === 4 && (
+                <div className="space-y-3">
+                  <label className="block text-xs font-extrabold text-slate-800 dark:text-slate-100">
+                    Deseja agendar os dias e horários ou apenas definir a quantidade para o mês?
+                  </label>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setScheduleError(null);
+                        setScheduleForm(p => ({ ...p, agendarDias: false }));
+                      }}
+                      className={`p-3 rounded-xl border text-left transition-colors ${
+                        !scheduleForm.agendarDias
+                          ? 'bg-emerald-50 dark:bg-emerald-950/50 border-emerald-500 text-emerald-900 dark:text-emerald-200'
+                          : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+                      }`}
+                    >
+                      <div className="text-xs font-extrabold">Apenas definir a quantidade no mês</div>
+                      <div className="text-[11px] opacity-80 mt-0.5">
+                        Salva a meta de {totalOperationsPerTeam} operação(ões) sem data fixa.
                       </div>
-                      <div>
-                        <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
-                          Horário Fim (Opcional)
-                        </label>
-                        <input
-                          type="time"
-                          value={scheduleForm.horario_fim}
-                          onChange={e => setScheduleForm(p => ({ ...p, horario_fim: e.target.value }))}
-                          className="w-full px-3 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs font-mono focus:outline-none focus:ring-2 focus:ring-sky-500"
-                        />
-                      </div>
-                      <div>
-                        <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
-                          Observações / Local
-                        </label>
-                        <input
-                          type="text"
-                          value={scheduleForm.observacoes}
-                          onChange={e => setScheduleForm(p => ({ ...p, observacoes: e.target.value }))}
-                          placeholder="Ex: Centro / Zona Rural"
-                          className="w-full px-3 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs focus:outline-none focus:ring-2 focus:ring-sky-500"
-                        />
-                      </div>
-                    </div>
+                    </button>
 
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="text-xs font-extrabold text-slate-800 dark:text-slate-100">
-                        Replicar em {MONTH_NAMES[mes - 1]}/{ano}:
-                      </span>
-                      <div className="flex flex-wrap gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() => applySchedulePreset('FRIDAYS')}
-                          className="px-2.5 py-1 rounded-lg bg-sky-100 hover:bg-sky-200 text-sky-800 dark:bg-sky-950 dark:text-sky-300 text-[11px] font-bold"
-                        >
-                          Todas as Sextas
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => applySchedulePreset('WEEKENDS')}
-                          className="px-2.5 py-1 rounded-lg bg-indigo-100 hover:bg-indigo-200 text-indigo-800 dark:bg-indigo-950 dark:text-indigo-300 text-[11px] font-bold"
-                        >
-                          Finais de Semana
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => applySchedulePreset('CLEAR')}
-                          className="px-2.5 py-1 rounded-lg bg-slate-200 hover:bg-slate-300 text-slate-700 dark:bg-slate-700 dark:text-slate-200 text-[11px] font-bold"
-                        >
-                          Limpar
-                        </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setScheduleError(null);
+                        setScheduleForm(p => ({ ...p, agendarDias: true }));
+                      }}
+                      className={`p-3 rounded-xl border text-left transition-colors ${
+                        scheduleForm.agendarDias
+                          ? 'bg-sky-50 dark:bg-sky-950/50 border-sky-500 text-sky-900 dark:text-sky-200'
+                          : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+                      }`}
+                    >
+                      <div className="text-xs font-extrabold">Agendar dias e horários no Cronograma</div>
+                      <div className="text-[11px] opacity-80 mt-0.5">
+                        Selecione exatamente {totalOperationsPerTeam} dia(s) no calendário abaixo.
                       </div>
-                    </div>
+                    </button>
+                  </div>
 
-                    <div className="grid grid-cols-7 gap-1.5">
-                      {WEEKDAY_LABELS.map((label, wd) => {
-                        const active = scheduleForm.selectedWeekdays.includes(wd);
-                        return (
+                  {scheduleForm.agendarDias && (
+                    <div className="space-y-3 p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700">
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                        <div>
+                          <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
+                            Horário Início *
+                          </label>
+                          <input
+                            type="time"
+                            required={scheduleForm.agendarDias}
+                            value={scheduleForm.horario_inicio}
+                            onChange={e => setScheduleForm(p => ({ ...p, horario_inicio: e.target.value }))}
+                            className="w-full px-3 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs font-mono font-bold focus:outline-none focus:ring-2 focus:ring-sky-500"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
+                            Horário Fim (Opcional)
+                          </label>
+                          <input
+                            type="time"
+                            value={scheduleForm.horario_fim}
+                            onChange={e => setScheduleForm(p => ({ ...p, horario_fim: e.target.value }))}
+                            className="w-full px-3 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs font-mono focus:outline-none focus:ring-2 focus:ring-sky-500"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
+                            Observações / Local
+                          </label>
+                          <input
+                            type="text"
+                            value={scheduleForm.observacoes}
+                            onChange={e => setScheduleForm(p => ({ ...p, observacoes: e.target.value }))}
+                            placeholder="Ex: Centro / Zona Rural"
+                            className="w-full px-3 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs focus:outline-none focus:ring-2 focus:ring-sky-500"
+                          />
+                        </div>
+                      </div>
+
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span
+                          className={`text-xs font-extrabold px-2.5 py-1 rounded-lg border ${
+                            scheduleForm.selectedDates.length === totalOperationsPerTeam
+                              ? 'bg-emerald-100 text-emerald-800 border-emerald-300 dark:bg-emerald-950 dark:text-emerald-300 dark:border-emerald-800'
+                              : 'bg-amber-100 text-amber-800 border-amber-300 dark:bg-amber-950 dark:text-amber-300 dark:border-amber-800'
+                          }`}
+                        >
+                          Dias selecionados: {scheduleForm.selectedDates.length} / {totalOperationsPerTeam}
+                        </span>
+                        <div className="flex flex-wrap gap-1.5">
                           <button
-                            key={label}
                             type="button"
-                            onClick={() => toggleScheduleWeekday(wd)}
-                            className={`py-1.5 rounded-lg text-[11px] font-bold border transition-colors ${
-                              active
-                                ? 'bg-sky-600 text-white border-sky-600'
-                                : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800'
-                            }`}
+                            onClick={() => applySchedulePreset('FRIDAYS')}
+                            className="px-2.5 py-1 rounded-lg bg-sky-100 hover:bg-sky-200 text-sky-800 dark:bg-sky-950 dark:text-sky-300 text-[11px] font-bold"
                           >
-                            {label}
+                            Todas as Sextas
                           </button>
-                        );
-                      })}
-                    </div>
-
-                    <div className="pt-1">
-                      <div className="grid grid-cols-7 gap-1 text-center text-[10px] font-bold text-slate-400 mb-1">
-                        {WEEKDAY_LABELS.map(l => (
-                          <div key={l}>{l}</div>
-                        ))}
+                          <button
+                            type="button"
+                            onClick={() => applySchedulePreset('WEEKENDS')}
+                            className="px-2.5 py-1 rounded-lg bg-indigo-100 hover:bg-indigo-200 text-indigo-800 dark:bg-indigo-950 dark:text-indigo-300 text-[11px] font-bold"
+                          >
+                            Finais de Semana
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => applySchedulePreset('CLEAR')}
+                            className="px-2.5 py-1 rounded-lg bg-slate-200 hover:bg-slate-300 text-slate-700 dark:bg-slate-700 dark:text-slate-200 text-[11px] font-bold"
+                          >
+                            Limpar
+                          </button>
+                        </div>
                       </div>
-                      <div className="grid grid-cols-7 gap-1">
-                        {Array.from({ length: firstWeekdayOfMonth }).map((_, idx) => (
-                          <div key={`empty-${idx}`} />
-                        ))}
-                        {Array.from({ length: daysInSelectedMonth }).map((_, idx) => {
-                          const day = idx + 1;
-                          const dateStr = `${ano}-${String(mes).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
-                          const selected = scheduleForm.selectedDates.includes(dateStr);
+
+                      <div className="grid grid-cols-7 gap-1.5">
+                        {WEEKDAY_LABELS.map((label, wd) => {
+                          const active = scheduleForm.selectedWeekdays.includes(wd);
                           return (
                             <button
-                              key={dateStr}
+                              key={label}
                               type="button"
-                              onClick={() => toggleScheduleDate(dateStr)}
-                              className={`py-1.5 rounded-lg text-xs font-bold border transition-colors ${
-                                selected
-                                  ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
-                                  : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800'
+                              onClick={() => toggleScheduleWeekday(wd)}
+                              className={`py-1.5 rounded-lg text-[11px] font-bold border transition-colors ${
+                                active
+                                  ? 'bg-sky-600 text-white border-sky-600'
+                                  : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800'
                               }`}
                             >
-                              {day}
+                              {label}
                             </button>
                           );
                         })}
                       </div>
-                    </div>
 
-                    <div className="text-[11px] text-slate-600 dark:text-slate-300 font-semibold">
-                      {scheduleForm.selectedDates.length === 0 ? (
-                        <span className="text-amber-600 dark:text-amber-400">
-                          Nenhum dia selecionado. Clique nos dias acima ou use um atalho.
-                        </span>
-                      ) : (
-                        <span>
-                          <strong className="text-emerald-600 dark:text-emerald-400">
-                            {scheduleForm.selectedDates.length} dia(s)
-                          </strong>{' '}
-                          selecionado(s):{' '}
-                          <span className="font-mono">
-                            {scheduleForm.selectedDates
-                              .map(d => `${d.slice(8, 10)}/${d.slice(5, 7)}`)
-                              .join(', ')}
-                          </span>
-                        </span>
-                      )}
+                      <div className="pt-1">
+                        <div className="grid grid-cols-7 gap-1 text-center text-[10px] font-bold text-slate-400 mb-1">
+                          {WEEKDAY_LABELS.map(l => (
+                            <div key={l}>{l}</div>
+                          ))}
+                        </div>
+                        <div className="grid grid-cols-7 gap-1">
+                          {Array.from({ length: firstWeekdayOfMonth }).map((_, idx) => (
+                            <div key={`empty-${idx}`} />
+                          ))}
+                          {Array.from({ length: daysInSelectedMonth }).map((_, idx) => {
+                            const day = idx + 1;
+                            const dateStr = `${ano}-${String(mes).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+                            const selected = scheduleForm.selectedDates.includes(dateStr);
+                            return (
+                              <button
+                                key={dateStr}
+                                type="button"
+                                onClick={() => toggleScheduleDate(dateStr)}
+                                className={`py-1.5 rounded-lg text-xs font-bold border transition-colors ${
+                                  selected
+                                    ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
+                                    : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800'
+                                }`}
+                              >
+                                {day}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
                     </div>
-                  </div>
-                )}
-              </div>
+                  )}
+                </div>
+              )}
 
-              <div className="flex items-center justify-between pt-2 border-t border-slate-100 dark:border-slate-800">
-                <span className="text-xs text-slate-500 dark:text-slate-400">
-                  <strong>{scheduleForm.selectedTeams.length}</strong> equipe(s) ·{' '}
-                  <strong>
-                    {Object.values(scheduleForm.natureQuantities).reduce((a, b) => a + (b || 0), 0)}
-                  </strong>{' '}
-                  operação(ões) por equipe
-                </span>
-                <div className="flex space-x-2">
-                  <button
-                    type="button"
-                    onClick={() => setIsScheduleModalOpen(false)}
-                    className="px-4 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs font-bold text-slate-700 dark:text-slate-300"
-                  >
-                    Cancelar
-                  </button>
-                  <button
-                    type="submit"
-                    className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold"
-                  >
-                    {scheduleForm.agendarDias ? 'Salvar Metas e Agendar' : 'Salvar Metas do Mês'}
-                  </button>
+              {/* Footer de Navegação do Wizard */}
+              <div className="flex items-center justify-between pt-3 border-t border-slate-100 dark:border-slate-800">
+                <div>
+                  {scheduleStep > 1 ? (
+                    <button
+                      type="button"
+                      onClick={handlePrevScheduleStep}
+                      className="px-4 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-xs font-bold text-slate-700 dark:text-slate-200"
+                    >
+                      ← Voltar
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setIsScheduleModalOpen(false)}
+                      className="px-4 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs font-bold text-slate-700 dark:text-slate-300"
+                    >
+                      Cancelar
+                    </button>
+                  )}
+                </div>
+
+                <div className="flex items-center space-x-2">
+                  {scheduleStep < 4 ? (
+                    <button
+                      type="button"
+                      onClick={handleNextScheduleStep}
+                      className="px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-sm"
+                    >
+                      Avançar →
+                    </button>
+                  ) : (
+                    <button
+                      type="submit"
+                      disabled={
+                        scheduleForm.agendarDias &&
+                        scheduleForm.selectedDates.length !== totalOperationsPerTeam
+                      }
+                      className="px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 disabled:cursor-not-allowed text-white text-xs font-bold shadow-sm"
+                    >
+                      {scheduleForm.agendarDias ? 'Salvar Metas e Agendar' : 'Salvar Metas do Mês'}
+                    </button>
+                  )}
                 </div>
               </div>
             </form>
