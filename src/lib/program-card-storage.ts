@@ -1,8 +1,9 @@
-import { ProgramCardDemand, DemandPriority } from './types';
+import { ProgramCardDemand, DemandPriority, CadOperationRequest } from './types';
 import { supabase } from './supabase';
 import { operationsStorage } from './operations-storage';
 
 const STORAGE_KEY_DEMANDS = 'sgp_pm_cartao_programa_demandas_v1';
+const STORAGE_KEY_CAD_REQUESTS = 'sgp_pm_solicitacoes_cad_v1';
 
 const PRIORITY_WEIGHT: Record<DemandPriority, number> = {
   URGENTE: 0,
@@ -12,6 +13,7 @@ const PRIORITY_WEIGHT: Record<DemandPriority, number> = {
 
 class ProgramCardStorageService {
   private demandsCache: ProgramCardDemand[] | null = null;
+  private cadRequestsCache: CadOperationRequest[] | null = null;
   private syncPromise: Promise<void> | null = null;
 
   private isBrowser(): boolean {
@@ -26,16 +28,26 @@ class ProgramCardStorageService {
     const run = async () => {
       try {
         await operationsStorage.syncFromSupabase(force);
-        const { data, error } = await client
-          .from('cartao_programa_demandas')
-          .select('*')
-          .order('created_at', { ascending: false });
+        const [demRes, cadRes] = await Promise.all([
+          client
+            .from('cartao_programa_demandas')
+            .select('*')
+            .order('created_at', { ascending: false }),
+          client
+            .from('operacoes_solicitacoes_cad')
+            .select('*')
+            .order('created_at', { ascending: false }),
+        ]);
 
-        if (!error && data) {
-          this.demandsCache = (data as ProgramCardDemand[]).map(d => ({
+        if (!demRes.error && demRes.data) {
+          this.demandsCache = (demRes.data as ProgramCardDemand[]).map(d => ({
             ...d,
             concluida_datas: Array.isArray(d.concluida_datas) ? d.concluida_datas : [],
           }));
+        }
+
+        if (!cadRes.error && cadRes.data) {
+          this.cadRequestsCache = cadRes.data as CadOperationRequest[];
         }
       } catch (err) {
         console.error('Erro ao sincronizar Cartão Programa com Supabase:', err);
@@ -148,6 +160,119 @@ class ProgramCardStorageService {
       Promise.resolve(supabase.from('cartao_programa_demandas').delete().eq('id', id)).catch(console.error);
     } else if (this.isBrowser()) {
       localStorage.setItem(STORAGE_KEY_DEMANDS, JSON.stringify(filtered));
+    }
+    return true;
+  }
+
+  // ==========================================
+  // SOLICITAÇÕES DE OPERAÇÃO NO CAD (SOF)
+  // ==========================================
+  getCadRequests(): CadOperationRequest[] {
+    let list: CadOperationRequest[] = [];
+    if (supabase) {
+      list = this.cadRequestsCache || [];
+    } else if (this.isBrowser()) {
+      const raw = localStorage.getItem(STORAGE_KEY_CAD_REQUESTS);
+      if (raw) {
+        try {
+          const parsed = JSON.parse(raw);
+          list = Array.isArray(parsed) ? parsed : [];
+        } catch {
+          list = [];
+        }
+      }
+    }
+    const weight: Record<string, number> = { PENDENTE: 0, CONCLUIDA: 1, CANCELADA: 2 };
+    return [...list].sort(
+      (a, b) =>
+        (weight[a.status] ?? 9) - (weight[b.status] ?? 9) ||
+        b.created_at.localeCompare(a.created_at)
+    );
+  }
+
+  addCadRequest(
+    input: Omit<CadOperationRequest, 'id' | 'status' | 'created_at'>
+  ): CadOperationRequest {
+    const all = [...this.getCadRequests()];
+    const newReq: CadOperationRequest = {
+      ...input,
+      id: `cad-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      status: 'PENDENTE',
+      created_at: new Date().toISOString(),
+    };
+    all.unshift(newReq);
+    this.cadRequestsCache = all;
+
+    if (supabase) {
+      Promise.resolve(supabase.from('operacoes_solicitacoes_cad').upsert([newReq])).catch(console.error);
+    } else if (this.isBrowser()) {
+      localStorage.setItem(STORAGE_KEY_CAD_REQUESTS, JSON.stringify(all));
+    }
+    return newReq;
+  }
+
+  completeCadRequest(id: string, atendidoPor: string, numeroCad?: string): boolean {
+    const all = [...this.getCadRequests()];
+    const idx = all.findIndex(r => r.id === id);
+    if (idx === -1) return false;
+
+    const req = all[idx];
+    const nowIso = new Date().toISOString();
+    all[idx] = {
+      ...req,
+      status: 'CONCLUIDA',
+      atendido_por: atendidoPor,
+      numero_cad: numeroCad?.trim() || undefined,
+      atendido_em: nowIso,
+    };
+    this.cadRequestsCache = all;
+
+    if (supabase) {
+      Promise.resolve(
+        supabase
+          .from('operacoes_solicitacoes_cad')
+          .update({
+            status: 'CONCLUIDA',
+            atendido_por: atendidoPor,
+            numero_cad: numeroCad?.trim() || null,
+            atendido_em: nowIso,
+          })
+          .eq('id', id)
+      ).catch(console.error);
+    } else if (this.isBrowser()) {
+      localStorage.setItem(STORAGE_KEY_CAD_REQUESTS, JSON.stringify(all));
+    }
+
+    // Contabiliza automaticamente +1 operação realizada para a equipe
+    operationsStorage.addRecord({
+      data: req.data,
+      equipe: req.equipe,
+      natureza_codigo: req.natureza_codigo,
+      grupo_id: req.grupo_id,
+      quantidade: 1,
+      numero_reds: numeroCad?.trim() || undefined,
+      observacoes: `Gerada no CAD (SOF: ${atendidoPor}) · Mais antigo: ${req.militar_mais_antigo}${
+        req.observacoes ? ` · ${req.observacoes}` : ''
+      }`,
+      registrado_por: atendidoPor,
+    });
+
+    return true;
+  }
+
+  cancelCadRequest(id: string): boolean {
+    const all = [...this.getCadRequests()];
+    const idx = all.findIndex(r => r.id === id);
+    if (idx === -1) return false;
+    all[idx] = { ...all[idx], status: 'CANCELADA' };
+    this.cadRequestsCache = all;
+
+    if (supabase) {
+      Promise.resolve(
+        supabase.from('operacoes_solicitacoes_cad').update({ status: 'CANCELADA' }).eq('id', id)
+      ).catch(console.error);
+    } else if (this.isBrowser()) {
+      localStorage.setItem(STORAGE_KEY_CAD_REQUESTS, JSON.stringify(all));
     }
     return true;
   }

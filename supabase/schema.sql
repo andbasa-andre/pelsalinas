@@ -188,3 +188,25 @@ CREATE TABLE IF NOT EXISTS public.cartao_programa_demandas (
 ALTER TABLE public.cartao_programa_demandas ENABLE ROW LEVEL SECURITY;
 
 CREATE POLICY "Permitir acesso anon/auth" ON public.cartao_programa_demandas FOR ALL USING (true) WITH CHECK (true);
+
+
+-- 12. Tabela de Solicitações de Operação no CAD para a SOF
+CREATE TABLE IF NOT EXISTS public.operacoes_solicitacoes_cad (
+  id TEXT PRIMARY KEY,
+  equipe TEXT NOT NULL,
+  grupo_id TEXT NOT NULL,
+  natureza_codigo TEXT NOT NULL,
+  data TEXT NOT NULL,
+  militar_mais_antigo TEXT NOT NULL,
+  observacoes TEXT,
+  solicitado_por TEXT,
+  status TEXT NOT NULL DEFAULT 'PENDENTE' CHECK (status IN ('PENDENTE', 'CONCLUIDA', 'CANCELADA')),
+  numero_cad TEXT,
+  atendido_por TEXT,
+  atendido_em TIMESTAMPTZ,
+  created_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+ALTER TABLE public.operacoes_solicitacoes_cad ENABLE ROW LEVEL SECURITY;
+
+CREATE POLICY "Permitir acesso anon/auth" ON public.operacoes_solicitacoes_cad FOR ALL USING (true) WITH CHECK (true);

@@ -180,3 +180,22 @@ export interface ProgramCardDemand {
   criado_por?: string;
   created_at: string;
 }
+
+
+export type CadRequestStatus = 'PENDENTE' | 'CONCLUIDA' | 'CANCELADA';
+
+export interface CadOperationRequest {
+  id: string;
+  equipe: string;
+  grupo_id: string;
+  natureza_codigo: string;
+  data: string; // YYYY-MM-DD
+  militar_mais_antigo: string;
+  observacoes?: string;
+  solicitado_por?: string;
+  status: CadRequestStatus;
+  numero_cad?: string;
+  atendido_por?: string;
+  atendido_em?: string;
+  created_at: string;
+}

@@ -22,6 +22,8 @@ import {
   Repeat,
   CalendarDays,
   Search,
+  Bell,
+  Send,
 } from 'lucide-react';
 import { storage } from '@/lib/storage';
 import { operationsStorage } from '@/lib/operations-storage';
@@ -37,6 +39,8 @@ import {
   ProgramCardDemand,
   DemandPriority,
   DemandRecurrence,
+  CadOperationRequest,
+  EscalaMilitar,
 } from '@/lib/types';
 
 const MONTH_NAMES = [
@@ -96,6 +100,31 @@ export default function CartaoProgramaPage() {
   const [records, setRecords] = useState<OperationRecord[]>([]);
   const [schedules, setSchedules] = useState<OperationScheduleItem[]>([]);
   const [demands, setDemands] = useState<ProgramCardDemand[]>([]);
+  const [cadRequests, setCadRequests] = useState<CadOperationRequest[]>([]);
+  const [militares, setMilitares] = useState<EscalaMilitar[]>([]);
+
+  // Modais de Detalhes da Operação, Solicitação CAD (SOF) e Central SOF
+  const [selectedOperationDetail, setSelectedOperationDetail] = useState<{
+    codigo: string;
+    descricao: string;
+    grupo: OperationGroup;
+    meta: number;
+    realizado: number;
+  } | null>(null);
+  const [cadRequestModalTarget, setCadRequestModalTarget] = useState<{
+    grupoId: string;
+    grupoNome: string;
+    codigo: string;
+    descricao: string;
+  } | null>(null);
+  const [cadRequestForm, setCadRequestForm] = useState({
+    militar_mais_antigo: '',
+    observacoes: '',
+  });
+  const [cadRequestError, setCadRequestError] = useState<string | null>(null);
+  const [isSofInboxModalOpen, setIsSofInboxModalOpen] = useState(false);
+  const [sofInboxFilter, setSofInboxFilter] = useState<'PENDENTE' | 'CONCLUIDA' | 'TODAS'>('PENDENTE');
+  const [sofCadNumbers, setSofCadNumbers] = useState<Record<string, string>>({});
 
   // Modal: Nova Demanda
   const [isDemandModalOpen, setIsDemandModalOpen] = useState(false);
@@ -149,6 +178,8 @@ export default function CartaoProgramaPage() {
     setRecords(operationsStorage.getRecords(selMonth, selYear));
     setSchedules(operationsStorage.getSchedules(selMonth, selYear));
     setDemands(programCardStorage.getDemands());
+    setCadRequests(programCardStorage.getCadRequests());
+    setMilitares(storage.getMilitares().filter(m => m.ativo));
     setAvailableUsers(storage.getUsers());
   };
 
@@ -346,18 +377,54 @@ export default function CartaoProgramaPage() {
     loadData();
   };
 
-  const handleQuickRegisterOperation = (grupoId: string, natCode: string) => {
-    if (!selectedTeam || !natCode) return;
-    operationsStorage.addRecord({
-      data: selectedDate,
-      equipe: selectedTeam,
-      natureza_codigo: natCode,
-      grupo_id: grupoId,
-      quantidade: 1,
-      observacoes: 'Lançamento rápido via Cartão Programa',
-      registrado_por: currentUser.nome_guerra,
+  const pendingCadCount = useMemo(
+    () => cadRequests.filter(r => r.status === 'PENDENTE').length,
+    [cadRequests]
+  );
+
+  const openCadRequestModal = (grupoId: string, grupoNome: string, codigo: string, descricao: string) => {
+    setCadRequestModalTarget({ grupoId, grupoNome, codigo, descricao });
+    setCadRequestForm({
+      militar_mais_antigo: '',
+      observacoes: '',
     });
-    showToast(`+1 operação ${natCode} registrada para ${selectedTeam}!`);
+    setCadRequestError(null);
+  };
+
+  const handleSubmitCadRequest = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!cadRequestModalTarget || !selectedTeam) return;
+    if (!cadRequestForm.militar_mais_antigo.trim()) {
+      setCadRequestError('Informe o militar mais antigo da guarnição para integração no CAD.');
+      return;
+    }
+
+    programCardStorage.addCadRequest({
+      equipe: selectedTeam,
+      grupo_id: cadRequestModalTarget.grupoId,
+      natureza_codigo: cadRequestModalTarget.codigo,
+      data: selectedDate,
+      militar_mais_antigo: cadRequestForm.militar_mais_antigo.trim().toUpperCase(),
+      observacoes: cadRequestForm.observacoes.trim() || undefined,
+      solicitado_por: currentUser.nome_guerra,
+    });
+
+    showToast(`Solicitação enviada para a SOF gerar ${cadRequestModalTarget.codigo} no CAD!`);
+    setCadRequestModalTarget(null);
+    loadData();
+  };
+
+  const handleConfirmCadGenerated = (reqId: string) => {
+    const numCad = sofCadNumbers[reqId] || '';
+    programCardStorage.completeCadRequest(reqId, currentUser.nome_guerra, numCad);
+    showToast('Operação confirmada no CAD e contabilizada para a equipe!');
+    loadData();
+  };
+
+  const handleCancelCadRequest = (reqId: string) => {
+    if (!confirm('Deseja cancelar esta solicitação?')) return;
+    programCardStorage.cancelCadRequest(reqId);
+    showToast('Solicitação cancelada.');
     loadData();
   };
 
@@ -475,10 +542,10 @@ export default function CartaoProgramaPage() {
         <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
           <div>
             <h1 className="text-2xl font-black text-slate-900 dark:text-white tracking-tight">
-              Cartão Programa — Ordem de Serviço
+              Cartão Programa
             </h1>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-              Visão rápida do turno: demandas específicas, operações agendadas para o dia e metas mensais da equipe
+              Acompanhamento diário por equipe: metas do mês, demandas e solicitações de CAD para a SOF
             </p>
           </div>
 
@@ -505,6 +572,27 @@ export default function CartaoProgramaPage() {
                 Todas as Demandas ({demands.length})
               </button>
             </div>
+
+            <button
+              onClick={() => setIsSofInboxModalOpen(true)}
+              className={`relative inline-flex items-center space-x-1.5 px-3.5 py-2 rounded-xl text-xs font-extrabold border shadow-sm transition-colors ${
+                pendingCadCount > 0
+                  ? 'bg-rose-50 hover:bg-rose-100 text-rose-800 border-rose-300 dark:bg-rose-950/70 dark:hover:bg-rose-950 dark:text-rose-200 dark:border-rose-800'
+                  : 'bg-white hover:bg-slate-50 text-slate-700 border-slate-200 dark:bg-slate-900 dark:hover:bg-slate-800 dark:text-slate-200 dark:border-slate-700'
+              }`}
+            >
+              <Bell className={`w-4 h-4 ${pendingCadCount > 0 ? 'text-rose-600 dark:text-rose-400 animate-pulse' : 'text-slate-500'}`} />
+              <span>Solicitações SOF</span>
+              <span
+                className={`px-1.5 py-0.5 rounded-full text-[10px] font-black ${
+                  pendingCadCount > 0
+                    ? 'bg-rose-600 text-white'
+                    : 'bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-300'
+                }`}
+              >
+                {pendingCadCount}
+              </span>
+            </button>
 
             <button
               onClick={openNewDemandModal}
@@ -729,10 +817,28 @@ export default function CartaoProgramaPage() {
                           const pct =
                             row.meta > 0 ? Math.min(100, Math.round((row.realizado / row.meta) * 100)) : 0;
                           const done = row.realizado >= row.meta;
+                          const pendingForRow = cadRequests.filter(
+                            r =>
+                              r.status === 'PENDENTE' &&
+                              r.equipe === selectedTeam &&
+                              r.natureza_codigo === row.codigo &&
+                              r.grupo_id === row.grupo.id
+                          ).length;
+
                           return (
                             <tr
                               key={`${row.grupo.id}-${row.codigo || idx}`}
-                              className="hover:bg-slate-50/70 dark:hover:bg-slate-800/30"
+                              onClick={() =>
+                                setSelectedOperationDetail({
+                                  codigo: row.codigo,
+                                  descricao: row.descricao,
+                                  grupo: row.grupo,
+                                  meta: row.meta,
+                                  realizado: row.realizado,
+                                })
+                              }
+                              title="Clique para ver detalhes da operação"
+                              className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40 cursor-pointer"
                             >
                               <td className="py-2.5 px-4">
                                 <span className="inline-flex px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 font-mono font-bold text-slate-900 dark:text-white border border-slate-200 dark:border-slate-700">
@@ -740,7 +846,14 @@ export default function CartaoProgramaPage() {
                                 </span>
                               </td>
                               <td className="py-2.5 px-4 font-semibold text-slate-800 dark:text-slate-100">
-                                {row.descricao}
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <span>{row.descricao}</span>
+                                  {pendingForRow > 0 && (
+                                    <span className="text-[10px] px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300 font-bold">
+                                      {pendingForRow} aguardando SOF
+                                    </span>
+                                  )}
+                                </div>
                               </td>
                               <td className="py-2.5 px-4 text-[11px] font-bold text-slate-500 dark:text-slate-400">
                                 {row.grupo.nome}
@@ -772,8 +885,16 @@ export default function CartaoProgramaPage() {
                               <td className="py-2.5 px-4 text-right">
                                 {row.codigo && (
                                   <button
-                                    onClick={() => handleQuickRegisterOperation(row.grupo.id, row.codigo)}
-                                    title="Registrar +1 operação realizada hoje"
+                                    onClick={e => {
+                                      e.stopPropagation();
+                                      openCadRequestModal(
+                                        row.grupo.id,
+                                        row.grupo.nome,
+                                        row.codigo,
+                                        row.descricao
+                                      );
+                                    }}
+                                    title="Solicitar à SOF geração da operação no CAD"
                                     className="inline-flex items-center space-x-1 px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold shadow-2xs"
                                   >
                                     <Plus className="w-3 h-3" />
@@ -1266,6 +1387,416 @@ export default function CartaoProgramaPage() {
             <div className="px-5 py-3 border-t border-slate-100 dark:border-slate-800 flex justify-end">
               <button
                 onClick={() => setIsSchedulesViewModalOpen(false)}
+                className="px-4 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs font-bold text-slate-700 dark:text-slate-300"
+              >
+                Fechar
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ===================================================================== */}
+      {/* MODAL: DETALHES DA OPERAÇÃO */}
+      {/* ===================================================================== */}
+      {selectedOperationDetail && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-xs p-3 sm:p-4">
+          <div className="bg-white dark:bg-slate-900 rounded-2xl w-full max-w-xl border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden max-h-[88vh] flex flex-col">
+            <div className="px-5 py-4 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
+              <div>
+                <span className="inline-flex px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 font-mono text-xs font-extrabold text-slate-900 dark:text-white border border-slate-200 dark:border-slate-700 mb-1">
+                  {selectedOperationDetail.codigo || 'META'}
+                </span>
+                <h3 className="text-sm font-extrabold text-slate-900 dark:text-white">
+                  {selectedOperationDetail.descricao}
+                </h3>
+              </div>
+              <button onClick={() => setSelectedOperationDetail(null)} className="text-slate-400 hover:text-slate-600">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-5 space-y-4 overflow-y-auto flex-1 text-xs">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700">
+                  <div className="text-[10px] font-bold text-slate-500 uppercase">Equipe</div>
+                  <div className="font-mono font-extrabold text-sm mt-0.5">{selectedTeam}</div>
+                </div>
+                <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700">
+                  <div className="text-[10px] font-bold text-slate-500 uppercase">Meta do Mês</div>
+                  <div className="font-extrabold text-sm mt-0.5">{selectedOperationDetail.meta}</div>
+                </div>
+                <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700">
+                  <div className="text-[10px] font-bold text-slate-500 uppercase">Realizadas</div>
+                  <div className="font-extrabold text-sm text-emerald-600 dark:text-emerald-400 mt-0.5">
+                    {selectedOperationDetail.realizado}
+                  </div>
+                </div>
+                <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700">
+                  <div className="text-[10px] font-bold text-slate-500 uppercase">Faltam</div>
+                  <div className="font-extrabold text-sm text-amber-600 dark:text-amber-400 mt-0.5">
+                    {Math.max(0, selectedOperationDetail.meta - selectedOperationDetail.realizado)}
+                  </div>
+                </div>
+              </div>
+
+              <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/40 border border-slate-200 dark:border-slate-700 space-y-1">
+                <div className="text-[11px] font-bold text-slate-500 uppercase">Grupo de Operação</div>
+                <div className="font-bold text-slate-900 dark:text-white">{selectedOperationDetail.grupo.nome}</div>
+                {selectedOperationDetail.grupo.descricao && (
+                  <p className="text-slate-600 dark:text-slate-300">{selectedOperationDetail.grupo.descricao}</p>
+                )}
+              </div>
+
+              {/* Agendamentos no mês */}
+              <div>
+                <div className="text-[11px] font-bold text-slate-500 uppercase mb-1.5">
+                  Datas Agendadas no Mês ({MONTH_NAMES[selMonth - 1]})
+                </div>
+                {(() => {
+                  const opSchedules = schedules.filter(
+                    s =>
+                      s.equipe === selectedTeam &&
+                      s.natureza_codigo === selectedOperationDetail.codigo &&
+                      s.grupo_id === selectedOperationDetail.grupo.id
+                  );
+                  if (opSchedules.length === 0) {
+                    return <p className="text-slate-400 italic">Sem datas fixas agendadas no cronograma.</p>;
+                  }
+                  return (
+                    <div className="flex flex-wrap gap-1.5">
+                      {opSchedules.map(s => (
+                        <span
+                          key={s.id}
+                          className={`px-2.5 py-1 rounded-lg font-mono text-[11px] font-bold border ${
+                            s.status === 'REALIZADA'
+                              ? 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/50 dark:text-emerald-300 dark:border-emerald-800'
+                              : 'bg-sky-50 text-sky-700 border-sky-200 dark:bg-sky-950/50 dark:text-sky-300 dark:border-sky-800'
+                          }`}
+                        >
+                          {formatDateBR(s.data)}
+                          {s.horario_inicio ? ` (${s.horario_inicio})` : ''}
+                        </span>
+                      ))}
+                    </div>
+                  );
+                })()}
+              </div>
+
+              {/* Lançamentos realizados no mês */}
+              <div>
+                <div className="text-[11px] font-bold text-slate-500 uppercase mb-1.5">
+                  Registros Realizados no Mês
+                </div>
+                {(() => {
+                  const opRecords = records.filter(
+                    r =>
+                      r.equipe === selectedTeam &&
+                      r.natureza_codigo === selectedOperationDetail.codigo &&
+                      (r.grupo_id ? r.grupo_id === selectedOperationDetail.grupo.id : true)
+                  );
+                  if (opRecords.length === 0) {
+                    return <p className="text-slate-400 italic">Nenhum lançamento registrado neste mês.</p>;
+                  }
+                  return (
+                    <div className="border border-slate-200 dark:border-slate-700 rounded-xl divide-y divide-slate-100 dark:divide-slate-800 max-h-40 overflow-y-auto">
+                      {opRecords.map(r => (
+                        <div key={r.id} className="px-3 py-2 flex items-center justify-between gap-2">
+                          <div>
+                            <span className="font-mono font-bold mr-2">{formatDateBR(r.data)}</span>
+                            {r.numero_reds && <span className="font-mono text-sky-600 mr-2">CAD/REDS: {r.numero_reds}</span>}
+                            {r.observacoes && <span className="text-slate-500">{r.observacoes}</span>}
+                          </div>
+                          <span className="font-black text-emerald-600">+{r.quantidade}</span>
+                        </div>
+                      ))}
+                    </div>
+                  );
+                })()}
+              </div>
+            </div>
+
+            <div className="px-5 py-3 border-t border-slate-100 dark:border-slate-800 flex justify-between items-center">
+              {selectedOperationDetail.codigo ? (
+                <button
+                  onClick={() => {
+                    const d = selectedOperationDetail;
+                    setSelectedOperationDetail(null);
+                    openCadRequestModal(d.grupo.id, d.grupo.nome, d.codigo, d.descricao);
+                  }}
+                  className="inline-flex items-center space-x-1.5 px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold"
+                >
+                  <Send className="w-3.5 h-3.5" />
+                  <span>Solicitar no CAD (+1 Feita)</span>
+                </button>
+              ) : (
+                <span />
+              )}
+              <button
+                onClick={() => setSelectedOperationDetail(null)}
+                className="px-4 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs font-bold text-slate-700 dark:text-slate-300"
+              >
+                Fechar
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ===================================================================== */}
+      {/* MODAL: SOLICITAR CRIAÇÃO DE OPERAÇÃO NO CAD (SOF) */}
+      {/* ===================================================================== */}
+      {cadRequestModalTarget && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-xs p-3 sm:p-4">
+          <div className="bg-white dark:bg-slate-900 rounded-2xl w-full max-w-lg border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden">
+            <div className="px-5 py-4 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
+              <div className="flex items-center space-x-2">
+                <Send className="w-4 h-4 text-emerald-500" />
+                <h3 className="text-sm font-extrabold text-slate-900 dark:text-white">
+                  Solicitar Operação no CAD (SOF)
+                </h3>
+              </div>
+              <button onClick={() => setCadRequestModalTarget(null)} className="text-slate-400 hover:text-slate-600">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSubmitCadRequest} className="p-5 space-y-4">
+              {cadRequestError && (
+                <div className="p-2.5 rounded-xl bg-rose-50 dark:bg-rose-950/60 border border-rose-200 dark:border-rose-800 text-xs text-rose-700 dark:text-rose-300 font-semibold">
+                  {cadRequestError}
+                </div>
+              )}
+
+              <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 space-y-1 text-xs">
+                <div className="flex items-center justify-between">
+                  <span className="font-mono font-extrabold text-emerald-700 dark:text-emerald-400">
+                    Equipe {selectedTeam}
+                  </span>
+                  <span className="font-mono text-slate-500">{formatDateBR(selectedDate)}</span>
+                </div>
+                <div className="font-bold text-slate-900 dark:text-white">
+                  {cadRequestModalTarget.codigo} — {cadRequestModalTarget.descricao}
+                </div>
+                <div className="text-[11px] text-slate-500">
+                  Grupo: {cadRequestModalTarget.grupoNome}
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
+                  Militar Mais Antigo (para integrar no CAD) *
+                </label>
+                <input
+                  type="text"
+                  list="militares-escala-list"
+                  required
+                  value={cadRequestForm.militar_mais_antigo}
+                  onChange={e => setCadRequestForm(p => ({ ...p, militar_mais_antigo: e.target.value }))}
+                  placeholder="Digite ou selecione (ex: SGT CLEBER - 154.704-1)"
+                  className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs uppercase focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                />
+                <datalist id="militares-escala-list">
+                  {militares.map(m => (
+                    <option key={m.id} value={`${m.graduacao} ${m.nome_guerra} (${m.numero_pm})`} />
+                  ))}
+                </datalist>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
+                  Horário / Local / Observações para a SOF (Opcional)
+                </label>
+                <textarea
+                  rows={2}
+                  value={cadRequestForm.observacoes}
+                  onChange={e => setCadRequestForm(p => ({ ...p, observacoes: e.target.value }))}
+                  placeholder="Ex: Início 18h00 na Praça Central, VTR 31234..."
+                  className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                />
+              </div>
+
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                Esta solicitação será enviada como notificação para a SOF gerar a operação no CAD e integrar ao militar mais antigo. Após confirmada pela SOF, será contabilizada na meta.
+              </p>
+
+              <div className="flex justify-end space-x-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setCadRequestModalTarget(null)}
+                  className="px-4 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs font-bold text-slate-700 dark:text-slate-300"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  className="inline-flex items-center space-x-1.5 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold"
+                >
+                  <Send className="w-3.5 h-3.5" />
+                  <span>Enviar para a SOF</span>
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* ===================================================================== */}
+      {/* MODAL: CENTRAL DE SOLICITAÇÕES CAD (SOF) */}
+      {/* ===================================================================== */}
+      {isSofInboxModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-xs p-3 sm:p-4">
+          <div className="bg-white dark:bg-slate-900 rounded-2xl w-full max-w-3xl border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden max-h-[90vh] flex flex-col">
+            <div className="px-5 py-4 border-b border-slate-100 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center space-x-2">
+                <Bell className="w-4 h-4 text-rose-500" />
+                <div>
+                  <h3 className="text-sm font-extrabold text-slate-900 dark:text-white">
+                    Solicitações de Operação no CAD — Painel SOF
+                  </h3>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                    Gere a operação no sistema CAD, integre ao militar mais antigo e confirme abaixo
+                  </p>
+                </div>
+              </div>
+              <button onClick={() => setIsSofInboxModalOpen(false)} className="text-slate-400 hover:text-slate-600">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="px-5 py-2.5 bg-slate-50 dark:bg-slate-800/50 border-b border-slate-100 dark:border-slate-800 flex items-center space-x-2">
+              {[
+                { id: 'PENDENTE', label: `Pendentes (${cadRequests.filter(r => r.status === 'PENDENTE').length})` },
+                { id: 'CONCLUIDA', label: `Atendidas (${cadRequests.filter(r => r.status === 'CONCLUIDA').length})` },
+                { id: 'TODAS', label: `Todas (${cadRequests.length})` },
+              ].map(tab => (
+                <button
+                  key={tab.id}
+                  onClick={() => setSofInboxFilter(tab.id as 'PENDENTE' | 'CONCLUIDA' | 'TODAS')}
+                  className={`px-3 py-1 rounded-lg text-xs font-bold transition-colors ${
+                    sofInboxFilter === tab.id
+                      ? 'bg-slate-900 text-white dark:bg-sky-600'
+                      : 'text-slate-600 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-slate-700'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
+
+            <div className="overflow-y-auto flex-1 divide-y divide-slate-100 dark:divide-slate-800">
+              {(() => {
+                const list = cadRequests.filter(
+                  r => sofInboxFilter === 'TODAS' || r.status === sofInboxFilter
+                );
+                if (list.length === 0) {
+                  return (
+                    <div className="p-10 text-center text-xs text-slate-400">
+                      Nenhuma solicitação {sofInboxFilter === 'PENDENTE' ? 'pendente' : 'encontrada'} para a SOF.
+                    </div>
+                  );
+                }
+                return list.map(req => {
+                  const nat = naturesMap.get(req.natureza_codigo);
+                  const grp = groupsMap.get(req.grupo_id);
+                  return (
+                    <div key={req.id} className="p-4 space-y-2.5">
+                      <div className="flex flex-wrap items-start justify-between gap-2">
+                        <div className="space-y-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="px-2.5 py-0.5 rounded-md bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300 font-mono text-xs font-extrabold">
+                              {req.equipe}
+                            </span>
+                            <span className="font-mono text-xs font-bold text-slate-500">
+                              {formatDateBR(req.data)}
+                            </span>
+                            {grp && (
+                              <span className="text-[11px] px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 font-bold">
+                                {grp.nome}
+                              </span>
+                            )}
+                            {req.status === 'PENDENTE' && (
+                              <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300 text-[10px] font-extrabold">
+                                AGUARDANDO CAD
+                              </span>
+                            )}
+                            {req.status === 'CONCLUIDA' && (
+                              <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300 text-[10px] font-extrabold">
+                                GERADA NO CAD
+                              </span>
+                            )}
+                            {req.status === 'CANCELADA' && (
+                              <span className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-500 text-[10px] font-bold">
+                                CANCELADA
+                              </span>
+                            )}
+                          </div>
+
+                          <div className="text-xs font-extrabold text-slate-900 dark:text-white">
+                            <span className="font-mono mr-1.5">{req.natureza_codigo}</span>
+                            <span>— {nat?.descricao || req.natureza_codigo}</span>
+                          </div>
+
+                          <div className="text-xs text-slate-700 dark:text-slate-300">
+                            <strong>Integrar CAD para:</strong>{' '}
+                            <span className="font-bold text-sky-700 dark:text-sky-300">
+                              {req.militar_mais_antigo}
+                            </span>
+                          </div>
+
+                          {req.observacoes && (
+                            <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                              Obs: {req.observacoes}
+                            </p>
+                          )}
+
+                          <div className="text-[10px] text-slate-400">
+                            Solicitado por: <strong>{req.solicitado_por || 'Equipe'}</strong>
+                            {req.atendido_por && (
+                              <> · Atendido por SOF: <strong>{req.atendido_por}</strong></>
+                            )}
+                            {req.numero_cad && (
+                              <> · Nº CAD: <strong className="font-mono">{req.numero_cad}</strong></>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+
+                      {req.status === 'PENDENTE' && (
+                        <div className="flex flex-wrap items-center gap-2 pt-1">
+                          <input
+                            type="text"
+                            value={sofCadNumbers[req.id] || ''}
+                            onChange={e =>
+                              setSofCadNumbers(prev => ({ ...prev, [req.id]: e.target.value }))
+                            }
+                            placeholder="Nº CAD / REDS (opcional)"
+                            className="px-3 py-1.5 rounded-lg bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-mono w-48 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                          />
+                          <button
+                            onClick={() => handleConfirmCadGenerated(req.id)}
+                            className="inline-flex items-center space-x-1.5 px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold"
+                          >
+                            <Check className="w-3.5 h-3.5" />
+                            <span>Gerada no CAD (Concluir)</span>
+                          </button>
+                          <button
+                            onClick={() => handleCancelCadRequest(req.id)}
+                            className="px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
+                          >
+                            Cancelar
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  );
+                });
+              })()}
+            </div>
+
+            <div className="px-5 py-3 border-t border-slate-100 dark:border-slate-800 flex justify-end">
+              <button
+                onClick={() => setIsSofInboxModalOpen(false)}
                 className="px-4 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs font-bold text-slate-700 dark:text-slate-300"
               >
                 Fechar
