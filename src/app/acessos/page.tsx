@@ -182,7 +182,7 @@ export default function AcessosPage() {
       newRole === 'administrador'
         ? ['escala', 'operacoes', 'cartao_programa', 'sof', 'acessos']
         : newRole === 'sof'
-        ? Array.from(new Set([...(u.modulos_permitidos || []), 'sof', 'cartao_programa']))
+        ? Array.from(new Set<SystemModuleKey>([...(u.modulos_permitidos || []), 'sof', 'cartao_programa']))
         : u.modulos_permitidos || ['cartao_programa'];
 
     await updateUserAccess(u.id, { role: newRole, modulos_permitidos: nextMods });
