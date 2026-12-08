@@ -914,7 +914,7 @@ export default function OperacoesPage() {
                 <span className="font-extrabold text-slate-900 dark:text-white text-sm sm:text-base tracking-tight">
                   2º Pelotão Salinas
                 </span>
-                <span className="text-xs px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300 font-bold">
+                <span className="hidden sm:inline-block text-xs px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300 font-bold">
                   Operações
                 </span>
                 {isSupabaseConfigured() && (
@@ -931,24 +931,24 @@ export default function OperacoesPage() {
           </div>
 
           {/* Seletor de Módulo (Escala <-> Operações) */}
-          <div className="flex items-center bg-slate-100 dark:bg-slate-800/90 p-1 rounded-full border border-slate-200 dark:border-slate-700">
+          <div className="order-3 lg:order-2 w-full lg:w-auto max-w-full overflow-x-auto flex items-center bg-slate-100 dark:bg-slate-800/90 p-1 rounded-full border border-slate-200 dark:border-slate-700 gap-0.5">
             {userHasModuleAccess(currentUser, 'escala') && (
               <Link
                 href="/"
-                className="inline-flex items-center space-x-1.5 px-3.5 py-1 rounded-full text-xs font-semibold text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white transition-colors"
+                className="inline-flex items-center space-x-1.5 px-3 py-1 rounded-full text-xs font-semibold text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white transition-colors whitespace-nowrap shrink-0"
               >
                 <Calendar className="w-3.5 h-3.5" />
                 <span>Escala Mensal</span>
               </Link>
             )}
-            <span className="inline-flex items-center space-x-1.5 px-3.5 py-1 rounded-full text-xs font-bold bg-emerald-600 text-white shadow-sm">
+            <span className="inline-flex items-center space-x-1.5 px-3 py-1 rounded-full text-xs font-bold bg-emerald-600 text-white shadow-sm whitespace-nowrap shrink-0">
               <Target className="w-3.5 h-3.5" />
               <span>Operações</span>
             </span>
             {userHasModuleAccess(currentUser, 'cartao_programa') && (
               <Link
                 href="/cartao-programa"
-                className="inline-flex items-center space-x-1.5 px-3.5 py-1 rounded-full text-xs font-semibold text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white transition-colors"
+                className="inline-flex items-center space-x-1.5 px-3 py-1 rounded-full text-xs font-semibold text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white transition-colors whitespace-nowrap shrink-0"
               >
                 <ClipboardCheck className="w-3.5 h-3.5" />
                 <span>Cartão Programa</span>
@@ -957,7 +957,7 @@ export default function OperacoesPage() {
             {userHasModuleAccess(currentUser, 'acessos') && (
               <Link
                 href="/acessos"
-                className="inline-flex items-center space-x-1.5 px-3.5 py-1 rounded-full text-xs font-semibold text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white transition-colors"
+                className="inline-flex items-center space-x-1.5 px-3 py-1 rounded-full text-xs font-semibold text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white transition-colors whitespace-nowrap shrink-0"
               >
                 <Users className="w-3.5 h-3.5" />
                 <span>Acessos</span>
@@ -966,7 +966,7 @@ export default function OperacoesPage() {
           </div>
 
           {/* Perfil & Dark Mode */}
-          <div className="flex items-center space-x-2.5">
+          <div className="order-2 lg:order-3 flex items-center space-x-1.5 sm:space-x-2.5">
             <div className="hidden md:flex items-center space-x-2 bg-slate-100 dark:bg-slate-800/80 px-3 py-1.5 rounded-full border border-slate-200 dark:border-slate-700">
               <span className="text-xs font-bold text-slate-800 dark:text-slate-200">
                 {currentUser.nome_guerra}

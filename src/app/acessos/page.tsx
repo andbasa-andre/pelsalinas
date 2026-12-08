@@ -246,7 +246,7 @@ export default function AcessosPage() {
                   <span className="font-extrabold text-slate-900 dark:text-white text-sm sm:text-base tracking-tight">
                     2º Pelotão Salinas
                   </span>
-                  <span className="text-xs px-2 py-0.5 rounded-full bg-rose-100 text-rose-800 dark:bg-rose-950 dark:text-rose-300 font-bold">
+                  <span className="hidden sm:inline-block text-xs px-2 py-0.5 rounded-full bg-rose-100 text-rose-800 dark:bg-rose-950 dark:text-rose-300 font-bold">
                     Acessos
                   </span>
                   {isSupabaseConfigured() && (
@@ -263,11 +263,11 @@ export default function AcessosPage() {
             </div>
 
             {/* Seletor de Módulo */}
-            <div className="flex items-center bg-slate-100 dark:bg-slate-800/90 p-1 rounded-full border border-slate-200 dark:border-slate-700 overflow-x-auto">
+            <div className="order-3 lg:order-2 w-full lg:w-auto max-w-full overflow-x-auto flex items-center bg-slate-100 dark:bg-slate-800/90 p-1 rounded-full border border-slate-200 dark:border-slate-700 gap-0.5">
               {userHasModuleAccess(currentUser, 'escala') && (
                 <Link
                   href="/"
-                  className="inline-flex items-center space-x-1.5 px-3 py-1 rounded-full text-xs font-semibold text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white transition-colors whitespace-nowrap"
+                  className="inline-flex items-center space-x-1.5 px-3 py-1 rounded-full text-xs font-semibold text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white transition-colors whitespace-nowrap shrink-0"
                 >
                   <Calendar className="w-3.5 h-3.5" />
                   <span>Escala Mensal</span>
@@ -276,7 +276,7 @@ export default function AcessosPage() {
               {userHasModuleAccess(currentUser, 'operacoes') && (
                 <Link
                   href="/operacoes"
-                  className="inline-flex items-center space-x-1.5 px-3 py-1 rounded-full text-xs font-semibold text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white transition-colors whitespace-nowrap"
+                  className="inline-flex items-center space-x-1.5 px-3 py-1 rounded-full text-xs font-semibold text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white transition-colors whitespace-nowrap shrink-0"
                 >
                   <Target className="w-3.5 h-3.5" />
                   <span>Operações</span>
@@ -285,20 +285,20 @@ export default function AcessosPage() {
               {userHasModuleAccess(currentUser, 'cartao_programa') && (
                 <Link
                   href="/cartao-programa"
-                  className="inline-flex items-center space-x-1.5 px-3 py-1 rounded-full text-xs font-semibold text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white transition-colors whitespace-nowrap"
+                  className="inline-flex items-center space-x-1.5 px-3 py-1 rounded-full text-xs font-semibold text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white transition-colors whitespace-nowrap shrink-0"
                 >
                   <ClipboardCheck className="w-3.5 h-3.5" />
                   <span>Cartão Programa</span>
                 </Link>
               )}
-              <span className="inline-flex items-center space-x-1.5 px-3 py-1 rounded-full text-xs font-bold bg-emerald-600 text-white shadow-sm whitespace-nowrap">
+              <span className="inline-flex items-center space-x-1.5 px-3 py-1 rounded-full text-xs font-bold bg-emerald-600 text-white shadow-sm whitespace-nowrap shrink-0">
                 <Users className="w-3.5 h-3.5" />
                 <span>Acessos</span>
               </span>
             </div>
 
             {/* Usuário Logado & Logout & Theme */}
-            <div className="flex items-center space-x-2">
+            <div className="order-2 lg:order-3 flex items-center space-x-1.5 sm:space-x-2">
               {currentUser && (
                 <span className="hidden md:inline-flex items-center space-x-1.5 px-3 py-1 rounded-full bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-bold">
                   <span>{currentUser.nome_guerra}</span>

@@ -24,11 +24,14 @@
   }
 }
 
+html,
 body {
   color: var(--foreground);
   background: var(--background);
   font-family: var(--font-inter), -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   min-height: 100vh;
+  overflow-x: clip;
+  max-width: 100vw;
 }
 
 /* Print Stylesheet for Official Schedule Export */
