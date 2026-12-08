@@ -178,12 +178,13 @@ export default function AcessosPage() {
   };
 
   const handleChangeUserRole = async (u: UserProfile, newRole: UserRole) => {
-    const nextMods: SystemModuleKey[] =
-      newRole === 'administrador'
-        ? ['escala', 'operacoes', 'cartao_programa', 'sof', 'acessos']
-        : newRole === 'sof'
-        ? Array.from(new Set<SystemModuleKey>([...(u.modulos_permitidos || []), 'sof', 'cartao_programa']))
-        : u.modulos_permitidos || ['cartao_programa'];
+    let nextMods: SystemModuleKey[] = u.modulos_permitidos || ['cartao_programa'];
+    if (newRole === 'administrador') {
+      nextMods = ['escala', 'operacoes', 'cartao_programa', 'sof', 'acessos'];
+    } else if (newRole === 'sof') {
+      const base: SystemModuleKey[] = [...(u.modulos_permitidos || []), 'sof', 'cartao_programa'];
+      nextMods = Array.from(new Set<SystemModuleKey>(base));
+    }
 
     await updateUserAccess(u.id, { role: newRole, modulos_permitidos: nextMods });
     loadData();
