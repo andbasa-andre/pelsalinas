@@ -116,12 +116,11 @@ export const INITIAL_USERS: UserProfile[] = [
     nome_completo: 'ANDRÉ SANTOS',
     nome_guerra: 'ANDRÉ SANTOS',
     graduacao: 'SGT',
-    whatsapp: '38999990001',
     password_hash: '7cb1c62677cd3642ab6aa497aa90977bd1fdddccf0e344dae3d41b9e11885aa0',
     primeiro_acesso: true,
     modulos_permitidos: ['escala', 'operacoes', 'cartao_programa', 'sof', 'acessos'],
-    nome_guerra: 'Sgt André Santos',
-    graduacao: '3º Sgt',
+
+
     whatsapp: '38999990001',
     role: 'administrador',
     equipe_padrao: '',
