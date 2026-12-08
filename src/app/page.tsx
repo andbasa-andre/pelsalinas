@@ -2,6 +2,9 @@
 
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
+import { AuthGuard } from '@/components/auth/AuthGuard';
+import { getAuthenticatedUser, userHasModuleAccess, logout } from '@/lib/auth';
 import { storage } from '@/lib/storage';
 import { isSupabaseConfigured } from '@/lib/supabase';
 import { DEFAULT_TEAMS } from '@/lib/mock-data';
@@ -37,7 +40,8 @@ import {
   ArrowUpDown,
   UserPlus,
   Target,
-  ClipboardCheck
+  ClipboardCheck,
+  LogOut
 } from 'lucide-react';
 
 interface EditingShiftData {
@@ -83,6 +87,7 @@ const RANK_PRIORITY: Record<string, number> = {
 };
 
 export default function EscalaPage() {
+  const router = useRouter();
   const currentDate = new Date();
   const [mes, setMes] = useState<number>(currentDate.getMonth() + 1);
   const [ano, setAno] = useState<number>(currentDate.getFullYear());
@@ -90,8 +95,7 @@ export default function EscalaPage() {
   const [legends, setLegends] = useState<ScheduleLegend[]>([]);
   const [militares, setMilitares] = useState<EscalaMilitar[]>([]);
   const [teams, setTeams] = useState<string[]>(DEFAULT_TEAMS);
-  const [currentUser, setCurrentUser] = useState<UserProfile>(() => storage.getCurrentUser());
-  const [availableUsers, setAvailableUsers] = useState<UserProfile[]>(() => storage.getUsers());
+  const [currentUser, setCurrentUser] = useState<UserProfile>(() => getAuthenticatedUser() || storage.getCurrentUser());
 
   // Dark Mode State
   const [isDark, setIsDark] = useState<boolean>(false);
@@ -193,7 +197,8 @@ export default function EscalaPage() {
     setLegends(storage.getLegends());
     setTeams(storage.getTeams());
     setSchedule(storage.getSchedule(mes, ano));
-    setAvailableUsers(storage.getUsers());
+    const authUser = getAuthenticatedUser();
+    if (authUser) setCurrentUser(authUser);
   };
 
   const showToast = (msg: string) => {
@@ -732,13 +737,16 @@ export default function EscalaPage() {
 
   if (!mounted) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-[#f4f7fb] dark:bg-[#070b13]">
-        <div className="animate-spin rounded-full h-8 w-8 border-4 border-emerald-600 border-t-transparent" />
-      </div>
+      <AuthGuard requiredModule="escala">
+        <div className="min-h-screen flex items-center justify-center bg-[#f4f7fb] dark:bg-[#070b13]">
+          <div className="animate-spin rounded-full h-8 w-8 border-4 border-emerald-600 border-t-transparent" />
+        </div>
+      </AuthGuard>
     );
   }
 
   return (
+    <AuthGuard requiredModule="escala">
     <div className="min-h-screen bg-[#f4f7fb] dark:bg-[#070b13] text-slate-900 dark:text-slate-100 transition-colors pb-16 font-sans">
       
       {/* Toast Notification */}
@@ -787,20 +795,33 @@ export default function EscalaPage() {
               <Calendar className="w-3.5 h-3.5" />
               <span>Escala Mensal</span>
             </span>
-            <Link
-              href="/operacoes"
-              className="inline-flex items-center space-x-1.5 px-3.5 py-1 rounded-full text-xs font-semibold text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white transition-colors"
-            >
-              <Target className="w-3.5 h-3.5" />
-              <span>Operações</span>
-            </Link>
-            <Link
-              href="/cartao-programa"
-              className="inline-flex items-center space-x-1.5 px-3.5 py-1 rounded-full text-xs font-semibold text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white transition-colors"
-            >
-              <ClipboardCheck className="w-3.5 h-3.5" />
-              <span>Cartão Programa</span>
-            </Link>
+            {userHasModuleAccess(currentUser, 'operacoes') && (
+              <Link
+                href="/operacoes"
+                className="inline-flex items-center space-x-1.5 px-3.5 py-1 rounded-full text-xs font-semibold text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white transition-colors"
+              >
+                <Target className="w-3.5 h-3.5" />
+                <span>Operações</span>
+              </Link>
+            )}
+            {userHasModuleAccess(currentUser, 'cartao_programa') && (
+              <Link
+                href="/cartao-programa"
+                className="inline-flex items-center space-x-1.5 px-3.5 py-1 rounded-full text-xs font-semibold text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white transition-colors"
+              >
+                <ClipboardCheck className="w-3.5 h-3.5" />
+                <span>Cartão Programa</span>
+              </Link>
+            )}
+            {userHasModuleAccess(currentUser, 'acessos') && (
+              <Link
+                href="/acessos"
+                className="inline-flex items-center space-x-1.5 px-3.5 py-1 rounded-full text-xs font-semibold text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white transition-colors"
+              >
+                <Users className="w-3.5 h-3.5" />
+                <span>Acessos</span>
+              </Link>
+            )}
           </div>
 
           {/* Lado Direito: Minha Missão, Perfil e Dark Mode */}
@@ -814,29 +835,25 @@ export default function EscalaPage() {
               <span>Minha Missão</span>
             </button>
 
-            {/* Perfil do Usuário com Dropdown para troca de nível */}
-            <div className="flex items-center space-x-2 bg-slate-100 dark:bg-slate-800/80 px-2.5 py-1 rounded-full border border-slate-200 dark:border-slate-700">
-              <span className="w-5 h-5 rounded-full bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300 text-[10px] font-black flex items-center justify-center">
-                3º
+            {/* Usuário Autenticado */}
+            <div className="hidden md:flex items-center space-x-2 bg-slate-100 dark:bg-slate-800/80 px-3 py-1.5 rounded-full border border-slate-200 dark:border-slate-700">
+              <span className="text-xs font-bold text-slate-800 dark:text-slate-200">
+                {currentUser.nome_guerra}
               </span>
-              <select
-                value={currentUser.id}
-                onChange={(e) => {
-                  const u = availableUsers.find(x => x.id === e.target.value);
-                  if (u) {
-                    storage.setCurrentUser(u.id);
-                    setCurrentUser(u);
-                  }
-                }}
-                className="bg-transparent text-xs font-semibold text-slate-800 dark:text-slate-200 focus:outline-none cursor-pointer pr-1"
-              >
-                {availableUsers.map(u => (
-                  <option key={u.id} value={u.id} className="bg-white dark:bg-slate-900 text-slate-900 dark:text-white">
-                    {u.nome_guerra}
-                  </option>
-                ))}
-              </select>
+              <span className="text-[10px] font-mono text-slate-500">({currentUser.numero_pm})</span>
             </div>
+
+            <button
+              onClick={() => {
+                logout();
+                router.replace('/login');
+              }}
+              title="Sair do sistema"
+              className="inline-flex items-center space-x-1 px-3 py-1.5 rounded-full bg-rose-50 hover:bg-rose-100 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300 border border-rose-200 dark:border-rose-800 text-xs font-bold transition-colors"
+            >
+              <LogOut className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Sair</span>
+            </button>
 
             {/* Dark / Light Toggle */}
             <button
@@ -2578,5 +2595,6 @@ export default function EscalaPage() {
       )}
 
     </div>
+    </AuthGuard>
   );
 }

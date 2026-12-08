@@ -2,6 +2,9 @@
 
 import React, { useState, useEffect, useMemo } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
+import { AuthGuard } from '@/components/auth/AuthGuard';
+import { getAuthenticatedUser, userHasModuleAccess, logout } from '@/lib/auth';
 import {
   Shield,
   Calendar,
@@ -24,6 +27,8 @@ import {
   Search,
   Bell,
   Send,
+  Users,
+  LogOut,
 } from 'lucide-react';
 import { storage } from '@/lib/storage';
 import { operationsStorage } from '@/lib/operations-storage';
@@ -71,6 +76,7 @@ function addDays(dateStr: string, delta: number): string {
 }
 
 export default function CartaoProgramaPage() {
+  const router = useRouter();
   const todayStr = useMemo(() => {
     const d = new Date();
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -88,8 +94,7 @@ export default function CartaoProgramaPage() {
   const [isDark, setIsDark] = useState(false);
   const [mounted, setMounted] = useState(false);
   const [isSyncing, setIsSyncing] = useState(false);
-  const [currentUser, setCurrentUser] = useState<UserProfile>(() => storage.getCurrentUser());
-  const [availableUsers, setAvailableUsers] = useState<UserProfile[]>(() => storage.getUsers());
+  const [currentUser, setCurrentUser] = useState<UserProfile>(() => getAuthenticatedUser() || storage.getCurrentUser());
   const [notification, setNotification] = useState<string | null>(null);
 
   // Domain Data
@@ -180,7 +185,8 @@ export default function CartaoProgramaPage() {
     setDemands(programCardStorage.getDemands());
     setCadRequests(programCardStorage.getCadRequests());
     setMilitares(storage.getMilitares().filter(m => m.ativo));
-    setAvailableUsers(storage.getUsers());
+    const authUser = getAuthenticatedUser();
+    if (authUser) setCurrentUser(authUser);
   };
 
   useEffect(() => {
@@ -430,13 +436,16 @@ export default function CartaoProgramaPage() {
 
   if (!mounted) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-[#f4f7fb] dark:bg-[#070b13]">
-        <div className="w-8 h-8 rounded-full border-4 border-emerald-600 border-t-transparent animate-spin" />
-      </div>
+      <AuthGuard requiredModule="cartao_programa">
+        <div className="min-h-screen flex items-center justify-center bg-[#f4f7fb] dark:bg-[#070b13]">
+          <div className="w-8 h-8 rounded-full border-4 border-emerald-600 border-t-transparent animate-spin" />
+        </div>
+      </AuthGuard>
     );
   }
 
   return (
+    <AuthGuard requiredModule="cartao_programa">
     <div className="min-h-screen bg-[#f4f7fb] dark:bg-[#070b13] text-slate-900 dark:text-slate-100 transition-colors pb-16 font-sans">
       {notification && (
         <div className="fixed bottom-6 right-6 z-50 bg-slate-900 text-white dark:bg-sky-600 px-4 py-2.5 rounded-xl shadow-2xl flex items-center space-x-2 text-xs font-semibold">
@@ -475,47 +484,59 @@ export default function CartaoProgramaPage() {
 
           {/* Seletor de Módulo */}
           <div className="flex items-center bg-slate-100 dark:bg-slate-800/90 p-1 rounded-full border border-slate-200 dark:border-slate-700">
-            <Link
-              href="/"
-              className="inline-flex items-center space-x-1.5 px-3 py-1 rounded-full text-xs font-semibold text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white transition-colors"
-            >
-              <Calendar className="w-3.5 h-3.5" />
-              <span>Escala Mensal</span>
-            </Link>
-            <Link
-              href="/operacoes"
-              className="inline-flex items-center space-x-1.5 px-3 py-1 rounded-full text-xs font-semibold text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white transition-colors"
-            >
-              <Target className="w-3.5 h-3.5" />
-              <span>Operações</span>
-            </Link>
+            {userHasModuleAccess(currentUser, 'escala') && (
+              <Link
+                href="/"
+                className="inline-flex items-center space-x-1.5 px-3 py-1 rounded-full text-xs font-semibold text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white transition-colors"
+              >
+                <Calendar className="w-3.5 h-3.5" />
+                <span>Escala Mensal</span>
+              </Link>
+            )}
+            {userHasModuleAccess(currentUser, 'operacoes') && (
+              <Link
+                href="/operacoes"
+                className="inline-flex items-center space-x-1.5 px-3 py-1 rounded-full text-xs font-semibold text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white transition-colors"
+              >
+                <Target className="w-3.5 h-3.5" />
+                <span>Operações</span>
+              </Link>
+            )}
             <span className="inline-flex items-center space-x-1.5 px-3 py-1 rounded-full text-xs font-bold bg-emerald-600 text-white shadow-sm">
               <ClipboardCheck className="w-3.5 h-3.5" />
               <span>Cartão Programa</span>
             </span>
+            {userHasModuleAccess(currentUser, 'acessos') && (
+              <Link
+                href="/acessos"
+                className="inline-flex items-center space-x-1.5 px-3 py-1 rounded-full text-xs font-semibold text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white transition-colors"
+              >
+                <Users className="w-3.5 h-3.5" />
+                <span>Acessos</span>
+              </Link>
+            )}
           </div>
 
           {/* Perfil & Dark Mode */}
           <div className="flex items-center space-x-2.5">
-            <div className="flex items-center space-x-2 bg-slate-100 dark:bg-slate-800/80 px-2.5 py-1 rounded-full border border-slate-200 dark:border-slate-700">
-              <select
-                value={currentUser.id}
-                onChange={(e) => {
-                  const u = availableUsers.find(x => x.id === e.target.value);
-                  if (u) {
-                    storage.setCurrentUser(u.id);
-                    setCurrentUser(u);
-                  }
-                }}
-                className="bg-transparent text-xs font-semibold text-slate-800 dark:text-slate-200 focus:outline-none cursor-pointer pr-1"
-              >
-                {availableUsers.map(u => (
-                  <option key={u.id} value={u.id} className="bg-white dark:bg-slate-900 text-slate-900 dark:text-white">
-                    {u.nome_guerra}
-                  </option>
-                ))}
-              </select>
+            <div className="hidden md:flex items-center space-x-2 bg-slate-100 dark:bg-slate-800/80 px-3 py-1.5 rounded-full border border-slate-200 dark:border-slate-700">
+              <span className="text-xs font-bold text-slate-800 dark:text-slate-200">
+                {currentUser.nome_guerra}
+              </span>
+              <span className="text-[10px] font-mono text-slate-500">({currentUser.numero_pm})</span>
             </div>
+
+            <button
+              onClick={() => {
+                logout();
+                router.replace('/login');
+              }}
+              title="Sair do sistema"
+              className="inline-flex items-center space-x-1 px-3 py-1.5 rounded-full bg-rose-50 hover:bg-rose-100 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300 border border-rose-200 dark:border-rose-800 text-xs font-bold transition-colors"
+            >
+              <LogOut className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Sair</span>
+            </button>
 
             <button
               onClick={toggleTheme}
@@ -573,26 +594,28 @@ export default function CartaoProgramaPage() {
               </button>
             </div>
 
-            <button
-              onClick={() => setIsSofInboxModalOpen(true)}
-              className={`relative inline-flex items-center space-x-1.5 px-3.5 py-2 rounded-xl text-xs font-extrabold border shadow-sm transition-colors ${
-                pendingCadCount > 0
-                  ? 'bg-rose-50 hover:bg-rose-100 text-rose-800 border-rose-300 dark:bg-rose-950/70 dark:hover:bg-rose-950 dark:text-rose-200 dark:border-rose-800'
-                  : 'bg-white hover:bg-slate-50 text-slate-700 border-slate-200 dark:bg-slate-900 dark:hover:bg-slate-800 dark:text-slate-200 dark:border-slate-700'
-              }`}
-            >
-              <Bell className={`w-4 h-4 ${pendingCadCount > 0 ? 'text-rose-600 dark:text-rose-400 animate-pulse' : 'text-slate-500'}`} />
-              <span>Solicitações SOF</span>
-              <span
-                className={`px-1.5 py-0.5 rounded-full text-[10px] font-black ${
+            {userHasModuleAccess(currentUser, 'sof') && (
+              <button
+                onClick={() => setIsSofInboxModalOpen(true)}
+                className={`relative inline-flex items-center space-x-1.5 px-3.5 py-2 rounded-xl text-xs font-extrabold border shadow-sm transition-colors ${
                   pendingCadCount > 0
-                    ? 'bg-rose-600 text-white'
-                    : 'bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-300'
+                    ? 'bg-rose-50 hover:bg-rose-100 text-rose-800 border-rose-300 dark:bg-rose-950/70 dark:hover:bg-rose-950 dark:text-rose-200 dark:border-rose-800'
+                    : 'bg-white hover:bg-slate-50 text-slate-700 border-slate-200 dark:bg-slate-900 dark:hover:bg-slate-800 dark:text-slate-200 dark:border-slate-700'
                 }`}
               >
-                {pendingCadCount}
-              </span>
-            </button>
+                <Bell className={`w-4 h-4 ${pendingCadCount > 0 ? 'text-rose-600 dark:text-rose-400 animate-pulse' : 'text-slate-500'}`} />
+                <span>Solicitações SOF</span>
+                <span
+                  className={`px-1.5 py-0.5 rounded-full text-[10px] font-black ${
+                    pendingCadCount > 0
+                      ? 'bg-rose-600 text-white'
+                      : 'bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-300'
+                  }`}
+                >
+                  {pendingCadCount}
+                </span>
+              </button>
+            )}
 
             <button
               onClick={openNewDemandModal}
@@ -1806,5 +1829,6 @@ export default function CartaoProgramaPage() {
         </div>
       )}
     </div>
+    </AuthGuard>
   );
 }

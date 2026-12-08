@@ -11,7 +11,9 @@ CREATE TABLE IF NOT EXISTS public.perfis_usuarios (
   graduacao TEXT NOT NULL,
   whatsapp TEXT,
   password_hash TEXT,
-  role TEXT NOT NULL CHECK (role IN ('administrador', 'operacional', 'adm_alertas')),
+  role TEXT NOT NULL CHECK (role IN ('administrador', 'operacional', 'adm_alertas', 'sof')),
+  primeiro_acesso BOOLEAN DEFAULT true,
+  modulos_permitidos JSONB NOT NULL DEFAULT '["escala","operacoes","cartao_programa"]'::jsonb,
   equipe_padrao TEXT,
   ativo BOOLEAN DEFAULT true,
   created_at TIMESTAMPTZ DEFAULT NOW()

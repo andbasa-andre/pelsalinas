@@ -2,6 +2,9 @@
 
 import React, { useState, useEffect, useMemo } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
+import { AuthGuard } from '@/components/auth/AuthGuard';
+import { getAuthenticatedUser, userHasModuleAccess, logout } from '@/lib/auth';
 import {
   Shield,
   Calendar,
@@ -27,6 +30,8 @@ import {
   Clock,
   CalendarDays,
   ClipboardCheck,
+  Users,
+  LogOut,
 } from 'lucide-react';
 import { storage } from '@/lib/storage';
 import { operationsStorage } from '@/lib/operations-storage';
@@ -109,6 +114,7 @@ const MONTH_NAMES = [
 const AVAILABLE_YEARS = [2024, 2025, 2026, 2027, 2028, 2029, 2030];
 
 export default function OperacoesPage() {
+  const router = useRouter();
   const now = new Date();
   const [mes, setMes] = useState<number>(now.getMonth() + 1);
   const [ano, setAno] = useState<number>(now.getFullYear());
@@ -118,8 +124,7 @@ export default function OperacoesPage() {
   const [isDark, setIsDark] = useState<boolean>(false);
   const [mounted, setMounted] = useState<boolean>(false);
   const [isSyncing, setIsSyncing] = useState<boolean>(false);
-  const [currentUser, setCurrentUser] = useState<UserProfile>(() => storage.getCurrentUser());
-  const [availableUsers, setAvailableUsers] = useState<UserProfile[]>(() => storage.getUsers());
+  const [currentUser, setCurrentUser] = useState<UserProfile>(() => getAuthenticatedUser() || storage.getCurrentUser());
   const [notification, setNotification] = useState<string | null>(null);
 
   // Domain Data
@@ -214,7 +219,8 @@ export default function OperacoesPage() {
     setGoals(operationsStorage.getGoals(mes, ano));
     setRecords(operationsStorage.getRecords(mes, ano));
     setSchedules(operationsStorage.getSchedules(mes, ano));
-    setAvailableUsers(storage.getUsers());
+    const authUser = getAuthenticatedUser();
+    if (authUser) setCurrentUser(authUser);
   };
 
   useEffect(() => {
@@ -876,13 +882,16 @@ export default function OperacoesPage() {
 
   if (!mounted) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-[#f4f7fb] dark:bg-[#070b13]">
-        <div className="w-8 h-8 rounded-full border-4 border-emerald-600 border-t-transparent animate-spin" />
-      </div>
+      <AuthGuard requiredModule="operacoes">
+        <div className="min-h-screen flex items-center justify-center bg-[#f4f7fb] dark:bg-[#070b13]">
+          <div className="w-8 h-8 rounded-full border-4 border-emerald-600 border-t-transparent animate-spin" />
+        </div>
+      </AuthGuard>
     );
   }
 
   return (
+    <AuthGuard requiredModule="operacoes">
     <div className="min-h-screen bg-[#f4f7fb] dark:bg-[#070b13] text-slate-900 dark:text-slate-100 transition-colors pb-16 font-sans">
       {/* Toast */}
       {notification && (
@@ -923,47 +932,59 @@ export default function OperacoesPage() {
 
           {/* Seletor de Módulo (Escala <-> Operações) */}
           <div className="flex items-center bg-slate-100 dark:bg-slate-800/90 p-1 rounded-full border border-slate-200 dark:border-slate-700">
-            <Link
-              href="/"
-              className="inline-flex items-center space-x-1.5 px-3.5 py-1 rounded-full text-xs font-semibold text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white transition-colors"
-            >
-              <Calendar className="w-3.5 h-3.5" />
-              <span>Escala Mensal</span>
-            </Link>
+            {userHasModuleAccess(currentUser, 'escala') && (
+              <Link
+                href="/"
+                className="inline-flex items-center space-x-1.5 px-3.5 py-1 rounded-full text-xs font-semibold text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white transition-colors"
+              >
+                <Calendar className="w-3.5 h-3.5" />
+                <span>Escala Mensal</span>
+              </Link>
+            )}
             <span className="inline-flex items-center space-x-1.5 px-3.5 py-1 rounded-full text-xs font-bold bg-emerald-600 text-white shadow-sm">
               <Target className="w-3.5 h-3.5" />
               <span>Operações</span>
             </span>
-            <Link
-              href="/cartao-programa"
-              className="inline-flex items-center space-x-1.5 px-3.5 py-1 rounded-full text-xs font-semibold text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white transition-colors"
-            >
-              <ClipboardCheck className="w-3.5 h-3.5" />
-              <span>Cartão Programa</span>
-            </Link>
+            {userHasModuleAccess(currentUser, 'cartao_programa') && (
+              <Link
+                href="/cartao-programa"
+                className="inline-flex items-center space-x-1.5 px-3.5 py-1 rounded-full text-xs font-semibold text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white transition-colors"
+              >
+                <ClipboardCheck className="w-3.5 h-3.5" />
+                <span>Cartão Programa</span>
+              </Link>
+            )}
+            {userHasModuleAccess(currentUser, 'acessos') && (
+              <Link
+                href="/acessos"
+                className="inline-flex items-center space-x-1.5 px-3.5 py-1 rounded-full text-xs font-semibold text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white transition-colors"
+              >
+                <Users className="w-3.5 h-3.5" />
+                <span>Acessos</span>
+              </Link>
+            )}
           </div>
 
           {/* Perfil & Dark Mode */}
           <div className="flex items-center space-x-2.5">
-            <div className="flex items-center space-x-2 bg-slate-100 dark:bg-slate-800/80 px-2.5 py-1 rounded-full border border-slate-200 dark:border-slate-700">
-              <select
-                value={currentUser.id}
-                onChange={(e) => {
-                  const u = availableUsers.find(x => x.id === e.target.value);
-                  if (u) {
-                    storage.setCurrentUser(u.id);
-                    setCurrentUser(u);
-                  }
-                }}
-                className="bg-transparent text-xs font-semibold text-slate-800 dark:text-slate-200 focus:outline-none cursor-pointer pr-1"
-              >
-                {availableUsers.map(u => (
-                  <option key={u.id} value={u.id} className="bg-white dark:bg-slate-900 text-slate-900 dark:text-white">
-                    {u.nome_guerra}
-                  </option>
-                ))}
-              </select>
+            <div className="hidden md:flex items-center space-x-2 bg-slate-100 dark:bg-slate-800/80 px-3 py-1.5 rounded-full border border-slate-200 dark:border-slate-700">
+              <span className="text-xs font-bold text-slate-800 dark:text-slate-200">
+                {currentUser.nome_guerra}
+              </span>
+              <span className="text-[10px] font-mono text-slate-500">({currentUser.numero_pm})</span>
             </div>
+
+            <button
+              onClick={() => {
+                logout();
+                router.replace('/login');
+              }}
+              title="Sair do sistema"
+              className="inline-flex items-center space-x-1 px-3 py-1.5 rounded-full bg-rose-50 hover:bg-rose-100 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300 border border-rose-200 dark:border-rose-800 text-xs font-bold transition-colors"
+            >
+              <LogOut className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Sair</span>
+            </button>
 
             <button
               onClick={toggleTheme}
@@ -2938,5 +2959,6 @@ export default function OperacoesPage() {
         </div>
       )}
     </div>
+    </AuthGuard>
   );
 }

@@ -1,4 +1,6 @@
-export type UserRole = 'administrador' | 'operacional' | 'adm_alertas';
+export type UserRole = 'administrador' | 'operacional' | 'adm_alertas' | 'sof';
+
+export type SystemModuleKey = 'escala' | 'operacoes' | 'cartao_programa' | 'sof' | 'acessos';
 
 export interface UserProfile {
   id: string;
@@ -8,6 +10,8 @@ export interface UserProfile {
   graduacao: string;
   whatsapp?: string;
   password_hash?: string;
+  primeiro_acesso?: boolean;
+  modulos_permitidos?: SystemModuleKey[];
   role: UserRole;
   equipe_padrao?: string;
   ativo: boolean;
