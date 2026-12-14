@@ -1044,7 +1044,7 @@ export default function EscalaPage() {
                       <th className="p-2.5 w-10 text-center sticky left-0 z-40 bg-[#f8fafc] dark:bg-[#0f172a] border-r border-slate-200 dark:border-slate-800 text-slate-400">
                         Nº
                       </th>
-                      <th className="p-2.5 min-w-[180px] sticky left-10 z-40 bg-[#f8fafc] dark:bg-[#0f172a] border-r border-slate-200 dark:border-slate-800">
+                      <th className="p-2.5 w-px max-w-[180px] whitespace-nowrap sticky left-10 z-40 bg-[#f8fafc] dark:bg-[#0f172a] border-r border-slate-200 dark:border-slate-800">
                         Militar
                       </th>
                       <th className="p-2.5 min-w-[140px] text-center border-r border-slate-200 dark:border-slate-800">
@@ -1097,11 +1097,14 @@ export default function EscalaPage() {
                           </td>
 
                           {/* Militar */}
-                          <td className="p-2 sticky left-10 z-20 bg-white dark:bg-slate-900 border-r border-slate-200 dark:border-slate-800">
-                            <div className="font-extrabold text-slate-900 dark:text-white">
+                          <td className="p-2 w-px max-w-[180px] whitespace-nowrap sticky left-10 z-20 bg-white dark:bg-slate-900 border-r border-slate-200 dark:border-slate-800">
+                            <div
+                              title={`${m.graduacao} ${m.nome_guerra}`}
+                              className="font-extrabold text-slate-900 dark:text-white max-w-[164px] truncate"
+                            >
                               {m.graduacao} {m.nome_guerra}
                             </div>
-                            <div className="text-[10px] text-slate-400 font-mono">
+                            <div className="text-[10px] text-slate-400 font-mono whitespace-nowrap">
                               PM {m.numero_pm}
                             </div>
                           </td>
