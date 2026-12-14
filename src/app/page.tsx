@@ -1047,8 +1047,8 @@ export default function EscalaPage() {
                       <th className="p-2.5 w-px max-w-[180px] whitespace-nowrap sticky left-10 z-40 bg-[#f8fafc] dark:bg-[#0f172a] border-r border-slate-200 dark:border-slate-800">
                         Militar
                       </th>
-                      <th className="p-2.5 min-w-[140px] text-center border-r border-slate-200 dark:border-slate-800">
-                        Equipe Base
+                      <th className="p-1.5 sm:p-2 w-px whitespace-nowrap text-center border-r border-slate-200 dark:border-slate-800">
+                        Equipe<span className="hidden sm:inline"> Base</span>
                       </th>
 
                       {/* Dias 01 a N */}
@@ -1110,17 +1110,17 @@ export default function EscalaPage() {
                           </td>
 
                           {/* Equipe Base Dropdown */}
-                          <td className="p-1.5 text-center border-r border-slate-200 dark:border-slate-800">
+                          <td className="p-1 w-px whitespace-nowrap text-center border-r border-slate-200 dark:border-slate-800">
                             <select
                               value={m.equipeAtual}
                               onChange={(e) => handleBaseTeamChange(m.id, e.target.value)}
-                              className={`w-full text-xs font-bold rounded-lg px-2 py-1 focus:outline-none transition-all cursor-pointer ${
+                              className={`w-[76px] sm:w-[92px] text-[11px] font-bold rounded-lg px-1 py-1 focus:outline-none transition-all cursor-pointer ${
                                 m.equipeAtual 
                                   ? 'bg-slate-100 dark:bg-slate-800 text-slate-900 dark:text-white border border-slate-300 dark:border-slate-700' 
                                   : 'bg-amber-50 text-amber-800 dark:bg-amber-950/40 dark:text-amber-300 border border-amber-300 dark:border-amber-800/80'
                               }`}
                             >
-                              <option value="">— Sem Equipe</option>
+                              <option value="">—</option>
                               {teams.map(t => (
                                 <option key={t} value={t}>{t}</option>
                               ))}
