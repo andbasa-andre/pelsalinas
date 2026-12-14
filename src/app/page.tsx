@@ -1,10 +1,9 @@
 'use client';
 
 import React, { useState, useEffect, useMemo, useRef } from 'react';
-import Link from 'next/link';
-import { useRouter } from 'next/navigation';
 import { AuthGuard } from '@/components/auth/AuthGuard';
-import { getAuthenticatedUser, userHasModuleAccess, logout } from '@/lib/auth';
+import { AppSidebar } from '@/components/layout/AppSidebar';
+import { getAuthenticatedUser } from '@/lib/auth';
 import { storage } from '@/lib/storage';
 import { isSupabaseConfigured } from '@/lib/supabase';
 import { DEFAULT_TEAMS } from '@/lib/mock-data';
@@ -21,7 +20,6 @@ import {
   Search, 
   Pencil, 
   X, 
-  Shield, 
   Filter, 
   Clock, 
   Layers, 
@@ -34,14 +32,9 @@ import {
   Settings2, 
   Table, 
   CheckSquare, 
-  Sun,
-  Moon,
   Compass,
   ArrowUpDown,
-  UserPlus,
-  Target,
-  ClipboardCheck,
-  LogOut
+  UserPlus
 } from 'lucide-react';
 
 interface EditingShiftData {
@@ -87,7 +80,6 @@ const RANK_PRIORITY: Record<string, number> = {
 };
 
 export default function EscalaPage() {
-  const router = useRouter();
   const currentDate = new Date();
   const [mes, setMes] = useState<number>(currentDate.getMonth() + 1);
   const [ano, setAno] = useState<number>(currentDate.getFullYear());
@@ -97,8 +89,7 @@ export default function EscalaPage() {
   const [teams, setTeams] = useState<string[]>(DEFAULT_TEAMS);
   const [currentUser, setCurrentUser] = useState<UserProfile>(() => getAuthenticatedUser() || storage.getCurrentUser());
 
-  // Dark Mode State
-  const [isDark, setIsDark] = useState<boolean>(false);
+  // Sync & Mounted State
   const [mounted, setMounted] = useState<boolean>(false);
   const [isSyncing, setIsSyncing] = useState<boolean>(false);
 
@@ -173,15 +164,6 @@ export default function EscalaPage() {
   // Carregamento de dados e tema
   useEffect(() => {
     setMounted(true);
-    const savedTheme = localStorage.getItem('sgp_theme');
-    if (savedTheme === 'dark' || (!savedTheme && window.matchMedia('(prefers-color-scheme: dark)').matches)) {
-      document.documentElement.classList.add('dark');
-      setIsDark(true);
-    } else {
-      document.documentElement.classList.remove('dark');
-      setIsDark(false);
-    }
-
     loadAllData();
     if (isSupabaseConfigured()) {
       setIsSyncing(true);
@@ -204,18 +186,6 @@ export default function EscalaPage() {
   const showToast = (msg: string) => {
     setNotification(msg);
     setTimeout(() => setNotification(null), 3200);
-  };
-
-  const toggleTheme = () => {
-    if (isDark) {
-      document.documentElement.classList.remove('dark');
-      localStorage.setItem('sgp_theme', 'light');
-      setIsDark(false);
-    } else {
-      document.documentElement.classList.add('dark');
-      localStorage.setItem('sgp_theme', 'dark');
-      setIsDark(true);
-    }
   };
 
   const getDayOfWeekInfo = (day: number) => {
@@ -747,7 +717,7 @@ export default function EscalaPage() {
 
   return (
     <AuthGuard requiredModule="escala">
-    <div className="min-h-screen bg-[#f4f7fb] dark:bg-[#070b13] text-slate-900 dark:text-slate-100 transition-colors pb-16 font-sans">
+    <div className="min-h-screen lg:pl-16 bg-[#f4f7fb] dark:bg-[#070b13] text-slate-900 dark:text-slate-100 transition-colors pb-16 font-sans">
       
       {/* Toast Notification */}
       {notification && (
@@ -757,126 +727,23 @@ export default function EscalaPage() {
         </div>
       )}
 
-      {/* ========================================================================= */}
-      {/* HEADER SUPERIOR (Identical to Screenshot 1) */}
-      {/* ========================================================================= */}
-      <header className="sticky top-0 z-40 bg-white/95 dark:bg-[#0c121e]/95 backdrop-blur-md border-b border-slate-200 dark:border-slate-800/80 px-3 sm:px-6 py-2.5">
-        <div className="max-w-[1700px] mx-auto flex flex-wrap items-center justify-between gap-2.5">
-          
-          {/* Logo & Pelotão */}
-          <div className="flex items-center space-x-3">
-            <div className="w-9 h-9 rounded-xl bg-emerald-700 text-white flex items-center justify-center font-black text-sm shadow-sm">
-              <Shield className="w-5 h-5 text-emerald-300" />
-            </div>
-            <div>
-              <div className="flex items-center space-x-2">
-                <span className="font-extrabold text-slate-900 dark:text-white text-sm sm:text-base tracking-tight">
-                  2º Pelotão Salinas
-                </span>
-                <span className="text-xs text-slate-400 font-medium hidden sm:inline">
-                  • sábado, 26 de set
-                </span>
-                {isSupabaseConfigured() && (
-                  <span className="hidden sm:inline-flex items-center space-x-1 text-[10px] px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 font-bold">
-                    <span className={`w-1.5 h-1.5 rounded-full ${isSyncing ? 'bg-amber-400 animate-pulse' : 'bg-emerald-500'}`} />
-                    <span>{isSyncing ? 'Sincronizando...' : 'Online'}</span>
-                  </span>
-                )}
-              </div>
-              <p className="text-[11px] text-slate-500 dark:text-slate-400 font-medium">
-                11ª RPM - 2ª Cia PM Ind
-              </p>
-            </div>
-          </div>
-
-          {/* Seletor de Módulo (Escala <-> Operações) */}
-          <div className="order-3 lg:order-2 w-full lg:w-auto max-w-full overflow-x-auto flex items-center bg-slate-100 dark:bg-slate-800/90 p-1 rounded-full border border-slate-200 dark:border-slate-700 gap-0.5">
-            <span className="inline-flex items-center space-x-1.5 px-3 py-1 rounded-full text-xs font-bold bg-emerald-600 text-white shadow-sm whitespace-nowrap shrink-0">
-              <Calendar className="w-3.5 h-3.5" />
-              <span>Escala Mensal</span>
-            </span>
-            {userHasModuleAccess(currentUser, 'operacoes') && (
-              <Link
-                href="/operacoes"
-                className="inline-flex items-center space-x-1.5 px-3 py-1 rounded-full text-xs font-semibold text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white transition-colors whitespace-nowrap shrink-0"
-              >
-                <Target className="w-3.5 h-3.5" />
-                <span>Operações</span>
-              </Link>
-            )}
-            {userHasModuleAccess(currentUser, 'cartao_programa') && (
-              <Link
-                href="/cartao-programa"
-                className="inline-flex items-center space-x-1.5 px-3 py-1 rounded-full text-xs font-semibold text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white transition-colors whitespace-nowrap shrink-0"
-              >
-                <ClipboardCheck className="w-3.5 h-3.5" />
-                <span>Cartão Programa</span>
-              </Link>
-            )}
-            {userHasModuleAccess(currentUser, 'acessos') && (
-              <Link
-                href="/acessos"
-                className="inline-flex items-center space-x-1.5 px-3 py-1 rounded-full text-xs font-semibold text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white transition-colors whitespace-nowrap shrink-0"
-              >
-                <Users className="w-3.5 h-3.5" />
-                <span>Acessos</span>
-              </Link>
-            )}
-          </div>
-
-          {/* Lado Direito: Minha Missão, Perfil e Dark Mode */}
-          <div className="order-2 lg:order-3 flex items-center space-x-1.5 sm:space-x-2.5">
-            {/* Botão Minha Missão */}
-            <button
-              onClick={() => setIsMinhaMissaoModalOpen(true)}
-              title="Minha Missão"
-              className="inline-flex items-center space-x-1.5 px-2.5 sm:px-3.5 py-1.5 rounded-full bg-slate-900 hover:bg-slate-800 text-amber-400 text-xs font-bold shadow-sm transition-all border border-slate-800"
-            >
-              <Compass className="w-3.5 h-3.5 text-amber-400 animate-spin-slow" />
-              <span className="hidden sm:inline">Minha Missão</span>
-            </button>
-
-            {/* Usuário Autenticado */}
-            <div className="hidden md:flex items-center space-x-2 bg-slate-100 dark:bg-slate-800/80 px-3 py-1.5 rounded-full border border-slate-200 dark:border-slate-700">
-              <span className="text-xs font-bold text-slate-800 dark:text-slate-200">
-                {currentUser.nome_guerra}
-              </span>
-              <span className="text-[10px] font-mono text-slate-500">({currentUser.numero_pm})</span>
-            </div>
-
-            <button
-              onClick={() => {
-                logout();
-                router.replace('/login');
-              }}
-              title="Sair do sistema"
-              className="inline-flex items-center space-x-1 px-3 py-1.5 rounded-full bg-rose-50 hover:bg-rose-100 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300 border border-rose-200 dark:border-rose-800 text-xs font-bold transition-colors"
-            >
-              <LogOut className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">Sair</span>
-            </button>
-
-            {/* Dark / Light Toggle */}
-            <button
-              onClick={toggleTheme}
-              className="inline-flex items-center space-x-1.5 px-3 py-1.5 rounded-full bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 text-xs font-semibold border border-slate-200 dark:border-slate-700 shadow-2xs transition-colors"
-            >
-              {isDark ? (
-                <>
-                  <Sun className="w-3.5 h-3.5 text-amber-400" />
-                  <span>Claro</span>
-                </>
-              ) : (
-                <>
-                  <Moon className="w-3.5 h-3.5 text-slate-700" />
-                  <span>Escuro</span>
-                </>
-              )}
-            </button>
-          </div>
-
-        </div>
-      </header>
+      <AppSidebar
+        activeRoute="escala"
+        currentUser={currentUser}
+        isSyncing={isSyncing}
+        pageLabel="Escala Mensal"
+        extraAction={
+          <button
+            type="button"
+            onClick={() => setIsMinhaMissaoModalOpen(true)}
+            title="Minha Missão"
+            className="w-full inline-flex items-center justify-center space-x-1.5 px-3 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-amber-400 text-xs font-bold shadow-sm transition-all border border-slate-800"
+          >
+            <Compass className="w-3.5 h-3.5 text-amber-400 animate-spin-slow shrink-0" />
+            <span>Minha Missão</span>
+          </button>
+        }
+      />
 
       {/* ========================================================================= */}
       {/* CONTEÚDO DA PÁGINA */}
