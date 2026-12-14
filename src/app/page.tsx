@@ -109,6 +109,7 @@ export default function EscalaPage() {
   const [isMinhaMissaoModalOpen, setIsMinhaMissaoModalOpen] = useState(false);
   const [editingShift, setEditingShift] = useState<EditingShiftData | null>(null);
   const [batchDaysCount, setBatchDaysCount] = useState(1);
+  const [applyToWholeTeam, setApplyToWholeTeam] = useState(false);
 
   // Modal de Lançamento em Lote
   const [isBatchPatternModalOpen, setIsBatchPatternModalOpen] = useState(false);
@@ -480,15 +481,26 @@ export default function EscalaPage() {
       team: currentTeam
     });
     setBatchDaysCount(1);
+    setApplyToWholeTeam(false);
   };
 
   const handleSaveShift = (applyBatch: boolean = false) => {
     if (!schedule || !editingShift) return;
     const startDay = editingShift.day;
     const endDay = applyBatch ? Math.min(daysInMonth, startDay + batchDaysCount - 1) : startDay;
+    const referenceTeam = editingShift.equipePadrao || editingShift.team;
+    const targetIds = new Set<string>([editingShift.militarId]);
+
+    if (applyToWholeTeam && referenceTeam) {
+      sortedMilitaryList.forEach(m => {
+        if (m.equipeAtual === referenceTeam) {
+          targetIds.add(m.id);
+        }
+      });
+    }
 
     const updatedItens = schedule.itens.map(i => {
-      if (i.militar_id === editingShift.militarId && i.dia_mes >= startDay && i.dia_mes <= endDay) {
+      if (targetIds.has(i.militar_id) && i.dia_mes >= startDay && i.dia_mes <= endDay) {
         return {
           ...i,
           legenda_codigo: editingShift.code,
@@ -502,7 +514,14 @@ export default function EscalaPage() {
     setSchedule(updated);
     storage.saveSchedule(updated);
     setEditingShift(null);
-    showToast(`Plantão do dia ${startDay} atualizado.`);
+    setApplyToWholeTeam(false);
+    if (applyToWholeTeam && referenceTeam) {
+      showToast(
+        `Plantão do dia ${startDay}${endDay > startDay ? ` ao dia ${endDay}` : ''} aplicado para toda a equipe ${referenceTeam} (${targetIds.size} militar${targetIds.size > 1 ? 'es' : ''}).`
+      );
+    } else {
+      showToast(`Plantão do dia ${startDay} atualizado.`);
+    }
   };
 
   // --- CÁLCULO DE PADRÕES (LANÇAMENTO EM LOTE) ---
@@ -714,6 +733,11 @@ export default function EscalaPage() {
       </AuthGuard>
     );
   }
+
+  const shiftReferenceTeam = editingShift ? (editingShift.equipePadrao || editingShift.team) : '';
+  const sameTeamMembers = shiftReferenceTeam
+    ? sortedMilitaryList.filter(m => m.equipeAtual === shiftReferenceTeam)
+    : [];
 
   return (
     <AuthGuard requiredModule="escala">
@@ -1874,7 +1898,10 @@ export default function EscalaPage() {
                 </p>
               </div>
               <button 
-                onClick={() => setEditingShift(null)}
+                onClick={() => {
+                  setEditingShift(null);
+                  setApplyToWholeTeam(false);
+                }}
                 className="text-slate-400 hover:text-slate-600"
               >
                 <X className="w-5 h-5" />
@@ -1947,11 +1974,39 @@ export default function EscalaPage() {
               </div>
             </div>
 
+            {/* Aplicar para toda a equipe */}
+            {shiftReferenceTeam ? (
+              <label className="flex items-start space-x-2.5 p-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/60 hover:border-sky-400 dark:hover:border-sky-600 cursor-pointer transition-colors">
+                <input
+                  type="checkbox"
+                  checked={applyToWholeTeam}
+                  onChange={(e) => setApplyToWholeTeam(e.target.checked)}
+                  className="mt-0.5 h-4 w-4 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500 cursor-pointer"
+                />
+                <div className="flex-1 min-w-0">
+                  <div className="flex items-center space-x-1.5 text-xs font-bold text-slate-800 dark:text-slate-100">
+                    <Users className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400 shrink-0" />
+                    <span>Aplicar para toda a equipe {shiftReferenceTeam}</span>
+                  </div>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                    {sameTeamMembers.length} militar(es) da mesma equipe receberão esta alteração
+                  </p>
+                </div>
+              </label>
+            ) : (
+              <p className="text-[11px] text-slate-400 dark:text-slate-500 italic">
+                Militar sem equipe definida; alteração aplicada somente para este militar.
+              </p>
+            )}
+
             {/* Botões */}
             <div className="flex items-center justify-end space-x-2 pt-2">
               <button
                 type="button"
-                onClick={() => setEditingShift(null)}
+                onClick={() => {
+                  setEditingShift(null);
+                  setApplyToWholeTeam(false);
+                }}
                 className="px-3 py-2 text-xs font-semibold rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300"
               >
                 Cancelar
@@ -1961,7 +2016,9 @@ export default function EscalaPage() {
                 onClick={() => handleSaveShift(batchDaysCount > 1)}
                 className="px-4 py-2 text-xs font-black rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white shadow-md"
               >
-                Salvar Plantão
+                {applyToWholeTeam && shiftReferenceTeam
+                  ? `Salvar para Equipe (${sameTeamMembers.length})`
+                  : 'Salvar Plantão'}
               </button>
             </div>
 
