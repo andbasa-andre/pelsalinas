@@ -32,7 +32,6 @@ import {
   Settings2, 
   Table, 
   CheckSquare, 
-  Compass,
   ArrowUpDown,
   UserPlus
 } from 'lucide-react';
@@ -106,7 +105,6 @@ export default function EscalaPage() {
   const [dailySearchTerm, setDailySearchTerm] = useState<string>('');
 
   // Modais
-  const [isMinhaMissaoModalOpen, setIsMinhaMissaoModalOpen] = useState(false);
   const [editingShift, setEditingShift] = useState<EditingShiftData | null>(null);
   const [batchDaysCount, setBatchDaysCount] = useState(1);
   const [applyToWholeTeam, setApplyToWholeTeam] = useState(false);
@@ -756,17 +754,6 @@ export default function EscalaPage() {
         currentUser={currentUser}
         isSyncing={isSyncing}
         pageLabel="Escala Mensal"
-        extraAction={
-          <button
-            type="button"
-            onClick={() => setIsMinhaMissaoModalOpen(true)}
-            title="Minha Missão"
-            className="w-full inline-flex items-center justify-center space-x-1.5 px-3 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-amber-400 text-xs font-bold shadow-sm transition-all border border-slate-800"
-          >
-            <Compass className="w-3.5 h-3.5 text-amber-400 animate-spin-slow shrink-0" />
-            <span>Minha Missão</span>
-          </button>
-        }
       />
 
       {/* ========================================================================= */}
@@ -2218,85 +2205,6 @@ export default function EscalaPage() {
                 </button>
               </div>
             </form>
-          </div>
-        </div>
-      )}
-
-      {/* ========================================================================= */}
-      {/* MODAL: MINHA MISSÃO DO DIA (Visão Mobile "Na Palma da Mão") */}
-      {/* ========================================================================= */}
-      {isMinhaMissaoModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
-          <div className="bg-white dark:bg-slate-900 rounded-3xl p-6 max-w-lg w-full border border-slate-200 dark:border-slate-800 shadow-2xl space-y-4 max-h-[90vh] overflow-y-auto">
-            
-            <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800">
-              <div className="flex items-center space-x-2.5">
-                <div className="w-9 h-9 rounded-2xl bg-amber-500 text-black flex items-center justify-center font-bold">
-                  <Compass className="w-5 h-5" />
-                </div>
-                <div>
-                  <h3 className="font-extrabold text-base text-slate-900 dark:text-white">
-                    Minha Missão do Turno
-                  </h3>
-                  <p className="text-xs text-slate-400">
-                    Dossiê do militar de serviço
-                  </p>
-                </div>
-              </div>
-              <button
-                onClick={() => setIsMinhaMissaoModalOpen(false)}
-                className="text-slate-400 hover:text-slate-600"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            {/* Cartão de Status do Turno Hoje */}
-            <div className="bg-slate-900 text-white rounded-2xl p-4 space-y-3">
-              <div className="flex items-center justify-between">
-                <span className="text-[10px] font-black uppercase px-2.5 py-1 rounded-full bg-emerald-500 text-black">
-                  • DE SERVIÇO HOJE
-                </span>
-                <span className="text-xs text-slate-400 font-mono">
-                  {selectedDay}/{String(mes).padStart(2, '0')}/{ano}
-                </span>
-              </div>
-
-              <div>
-                <h4 className="text-lg font-black">{currentUser.graduacao} {currentUser.nome_guerra}</h4>
-                <p className="text-xs text-slate-400 font-mono">PM {currentUser.numero_pm} • Equipe: <span className="text-amber-400 font-bold">{currentUser.equipe_padrao || 'SA1'}</span></p>
-              </div>
-            </div>
-
-            {/* Guarnição de Serviço do Turno */}
-            <div className="space-y-2">
-              <h4 className="font-bold text-xs text-slate-700 dark:text-slate-300">
-                Guarnição de Serviço com Você Hoje:
-              </h4>
-              <div className="space-y-1.5">
-                {militares.filter(m => m.equipe_padrao === (currentUser.equipe_padrao || 'SA1')).map(m => (
-                  <div key={m.id} className="p-2.5 rounded-xl border border-slate-100 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/50 flex items-center justify-between text-xs">
-                    <div className="font-extrabold text-slate-900 dark:text-white">
-                      {m.graduacao} {m.nome_guerra}
-                      <span className="text-slate-400 font-mono text-[10px] ml-1.5">PM {m.numero_pm}</span>
-                    </div>
-                    <span className="px-2 py-0.5 rounded text-[10px] font-black bg-slate-200 text-slate-900 dark:bg-slate-700 dark:text-slate-100 border border-slate-300 dark:border-slate-600">
-                      S
-                    </span>
-                  </div>
-                ))}
-              </div>
-            </div>
-
-            <div className="pt-2 flex justify-end">
-              <button
-                onClick={() => setIsMinhaMissaoModalOpen(false)}
-                className="px-4 py-2 text-xs font-bold rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300"
-              >
-                Fechar
-              </button>
-            </div>
-
           </div>
         </div>
       )}
