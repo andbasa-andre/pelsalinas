@@ -123,24 +123,18 @@ export async function changeUserPassword(
   return { ok: true };
 }
 
-export async function createUserFromMilitar(
+async function buildUserProfileFromMilitar(
   militar: EscalaMilitar,
   role: UserRole,
   modulos: SystemModuleKey[],
-  initialPassword?: string
-): Promise<{ ok: boolean; error?: string; user?: UserProfile }> {
-  const users = [...storage.getUsers()];
+  rawPass: string,
+  idSuffix = ''
+): Promise<UserProfile> {
   const cleanPm = normalizeNumeroPm(militar.numero_pm);
-
-  if (users.some(u => normalizeNumeroPm(u.numero_pm) === cleanPm)) {
-    return { ok: false, error: `O militar ${militar.graduacao} ${militar.nome_guerra} já possui acesso cadastrado.` };
-  }
-
-  const rawPass = initialPassword?.trim() || cleanPm;
   const passHash = await hashPassword(rawPass);
 
-  const newUser: UserProfile = {
-    id: `usr-${cleanPm}-${Date.now()}`,
+  return {
+    id: `usr-${cleanPm}-${Date.now()}${idSuffix}`,
     numero_pm: militar.numero_pm,
     nome_completo: `${militar.graduacao} ${militar.nome_guerra}`,
     nome_guerra: `${militar.graduacao} ${militar.nome_guerra}`,
@@ -156,6 +150,23 @@ export async function createUserFromMilitar(
     ativo: true,
     created_at: new Date().toISOString(),
   };
+}
+
+export async function createUserFromMilitar(
+  militar: EscalaMilitar,
+  role: UserRole,
+  modulos: SystemModuleKey[],
+  initialPassword?: string
+): Promise<{ ok: boolean; error?: string; user?: UserProfile }> {
+  const users = [...storage.getUsers()];
+  const cleanPm = normalizeNumeroPm(militar.numero_pm);
+
+  if (users.some(u => normalizeNumeroPm(u.numero_pm) === cleanPm)) {
+    return { ok: false, error: `O militar ${militar.graduacao} ${militar.nome_guerra} já possui acesso cadastrado.` };
+  }
+
+  const rawPass = initialPassword?.trim() || cleanPm;
+  const newUser = await buildUserProfileFromMilitar(militar, role, modulos, rawPass);
 
   users.push(newUser);
   storage.saveUsers(users);
@@ -168,6 +179,49 @@ export async function createUserFromMilitar(
   }
 
   return { ok: true, user: newUser };
+}
+
+export async function createUsersBatchFromMilitares(
+  militaresList: EscalaMilitar[],
+  role: UserRole = 'operacional',
+  modulos: SystemModuleKey[] = ['cartao_programa']
+): Promise<{ ok: boolean; createdCount: number; skippedCount: number; error?: string }> {
+  const users = [...storage.getUsers()];
+  const existingPms = new Set(users.map(u => normalizeNumeroPm(u.numero_pm)));
+  const newUsers: UserProfile[] = [];
+  let skippedCount = 0;
+
+  for (let idx = 0; idx < militaresList.length; idx++) {
+    const militar = militaresList[idx];
+    const cleanPm = normalizeNumeroPm(militar.numero_pm);
+    if (!cleanPm || existingPms.has(cleanPm)) {
+      skippedCount++;
+      continue;
+    }
+    existingPms.add(cleanPm);
+    const newUser = await buildUserProfileFromMilitar(militar, role, modulos, cleanPm, `-${idx}`);
+    newUsers.push(newUser);
+  }
+
+  if (newUsers.length === 0) {
+    return { ok: true, createdCount: 0, skippedCount };
+  }
+
+  storage.saveUsers([...users, ...newUsers]);
+
+  if (supabase) {
+    const { error } = await supabase.from('perfis_usuarios').upsert(newUsers);
+    if (error) {
+      return {
+        ok: false,
+        createdCount: 0,
+        skippedCount,
+        error: `Erro ao gravar no Supabase: ${error.message}`,
+      };
+    }
+  }
+
+  return { ok: true, createdCount: newUsers.length, skippedCount };
 }
 
 export async function updateUserAccess(

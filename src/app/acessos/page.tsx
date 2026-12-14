@@ -19,6 +19,7 @@ import {
   normalizeNumeroPm,
   getAuthenticatedUser,
   createUserFromMilitar,
+  createUsersBatchFromMilitares,
   updateUserAccess,
   resetUserPassword,
   deleteUserAccess,
@@ -43,6 +44,10 @@ export default function AcessosPage() {
   const [createInitialPassword, setCreateInitialPassword] = useState('');
   const [createError, setCreateError] = useState<string | null>(null);
   const [isCreating, setIsCreating] = useState(false);
+
+  // Seleção em lote na pré-lista da Escala
+  const [selectedBatchIds, setSelectedBatchIds] = useState<string[]>([]);
+  const [isBatchCreating, setIsBatchCreating] = useState(false);
 
   const showToast = (msg: string) => {
     setNotification(msg);
@@ -83,6 +88,20 @@ export default function AcessosPage() {
       );
     });
   }, [militares, registeredPmSet, militarSearch]);
+
+  const selectedVisibleCount = useMemo(() => {
+    return availableMilitares.filter(m => selectedBatchIds.includes(m.id)).length;
+  }, [availableMilitares, selectedBatchIds]);
+
+  const allVisibleSelected = availableMilitares.length > 0 && selectedVisibleCount === availableMilitares.length;
+
+  const selectedMilitaresToCreate = useMemo(() => {
+    return militares.filter(
+      m => selectedBatchIds.includes(m.id) && !registeredPmSet.has(normalizeNumeroPm(m.numero_pm))
+    );
+  }, [militares, selectedBatchIds, registeredPmSet]);
+
+  const selectedToCreateCount = selectedMilitaresToCreate.length;
 
   const filteredUsers = useMemo(() => {
     const q = userSearch.trim().toLowerCase();
@@ -127,7 +146,45 @@ export default function AcessosPage() {
     }
     showToast(`Acesso criado para ${selectedMilitarToCreate.graduacao} ${selectedMilitarToCreate.nome_guerra}!`);
     setSelectedMilitarToCreate(null);
+    setSelectedBatchIds(prev => prev.filter(id => id !== selectedMilitarToCreate.id));
     loadData();
+  };
+
+  const toggleSelectMilitar = (id: string) => {
+    setSelectedBatchIds(prev =>
+      prev.includes(id) ? prev.filter(item => item !== id) : [...prev, id]
+    );
+  };
+
+  const toggleSelectAllVisible = () => {
+    const visibleIds = availableMilitares.map(m => m.id);
+    if (allVisibleSelected) {
+      setSelectedBatchIds(prev => prev.filter(id => !visibleIds.includes(id)));
+    } else {
+      setSelectedBatchIds(prev => Array.from(new Set([...prev, ...visibleIds])));
+    }
+  };
+
+  const handleBatchCreateAccess = async () => {
+    if (selectedMilitaresToCreate.length === 0 || isBatchCreating) return;
+    setIsBatchCreating(true);
+    const res = await createUsersBatchFromMilitares(
+      selectedMilitaresToCreate,
+      'operacional',
+      ['cartao_programa']
+    );
+    setIsBatchCreating(false);
+
+    if (!res.ok) {
+      showToast(res.error || 'Erro ao criar acessos em lote.');
+      return;
+    }
+
+    setSelectedBatchIds([]);
+    loadData();
+    showToast(
+      `${res.createdCount} acesso${res.createdCount === 1 ? '' : 's'} criado${res.createdCount === 1 ? '' : 's'} com senha inicial (Nº PM). Selecione os módulos na lista ao lado.`
+    );
   };
 
   const handleToggleUserModule = async (u: UserProfile, mod: SystemModuleKey) => {
@@ -366,31 +423,79 @@ export default function AcessosPage() {
                     className="bg-transparent text-xs w-full focus:outline-none"
                   />
                 </div>
+
+                {availableMilitares.length > 0 && (
+                  <div className="flex items-center justify-between gap-2 pt-1">
+                    <label className="inline-flex items-center space-x-2 cursor-pointer select-none text-xs font-bold text-slate-700 dark:text-slate-300">
+                      <input
+                        type="checkbox"
+                        checked={allVisibleSelected}
+                        onChange={toggleSelectAllVisible}
+                        className="h-4 w-4 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500 cursor-pointer"
+                      />
+                      <span>Selecionar todos</span>
+                      {selectedToCreateCount > 0 && (
+                        <span className="text-[11px] font-semibold text-emerald-600 dark:text-emerald-400">
+                          ({selectedToCreateCount})
+                        </span>
+                      )}
+                    </label>
+
+                    <button
+                      type="button"
+                      disabled={selectedToCreateCount === 0 || isBatchCreating}
+                      onClick={handleBatchCreateAccess}
+                      className="inline-flex items-center space-x-1 px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-40 disabled:cursor-not-allowed text-white text-[11px] font-bold shrink-0 transition-colors"
+                    >
+                      <UserPlus className="w-3.5 h-3.5" />
+                      <span>
+                        {isBatchCreating
+                          ? 'Criando...'
+                          : `Criar Acesso (${selectedToCreateCount})`}
+                      </span>
+                    </button>
+                  </div>
+                )}
               </div>
 
               <div className="divide-y divide-slate-100 dark:divide-slate-800 max-h-[600px] overflow-y-auto">
-                {availableMilitares.map(m => (
-                  <div
-                    key={m.id}
-                    className="px-4 py-2.5 flex items-center justify-between gap-2 hover:bg-slate-50 dark:hover:bg-slate-800/40"
-                  >
-                    <div>
-                      <div className="text-xs font-extrabold text-slate-900 dark:text-white">
-                        {m.graduacao} {m.nome_guerra}
-                      </div>
-                      <div className="text-[11px] font-mono text-slate-500">
-                        PM: {m.numero_pm} {m.equipe_padrao ? `· ${m.equipe_padrao}` : ''}
-                      </div>
-                    </div>
-                    <button
-                      onClick={() => openCreateModalForMilitar(m)}
-                      className="inline-flex items-center space-x-1 px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold shrink-0"
+                {availableMilitares.map(m => {
+                  const isChecked = selectedBatchIds.includes(m.id);
+                  return (
+                    <div
+                      key={m.id}
+                      className={`px-4 py-2.5 flex items-center justify-between gap-2 transition-colors ${
+                        isChecked
+                          ? 'bg-emerald-50/70 dark:bg-emerald-950/30'
+                          : 'hover:bg-slate-50 dark:hover:bg-slate-800/40'
+                      }`}
                     >
-                      <UserPlus className="w-3.5 h-3.5" />
-                      <span>Criar Acesso</span>
-                    </button>
-                  </div>
-                ))}
+                      <label className="flex items-center space-x-2.5 min-w-0 flex-1 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={isChecked}
+                          onChange={() => toggleSelectMilitar(m.id)}
+                          className="h-4 w-4 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500 cursor-pointer shrink-0"
+                        />
+                        <div className="min-w-0">
+                          <div className="text-xs font-extrabold text-slate-900 dark:text-white truncate">
+                            {m.graduacao} {m.nome_guerra}
+                          </div>
+                          <div className="text-[11px] font-mono text-slate-500">
+                            PM: {m.numero_pm} {m.equipe_padrao ? `· ${m.equipe_padrao}` : ''}
+                          </div>
+                        </div>
+                      </label>
+                      <button
+                        onClick={() => openCreateModalForMilitar(m)}
+                        className="inline-flex items-center space-x-1 px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold shrink-0"
+                      >
+                        <UserPlus className="w-3.5 h-3.5" />
+                        <span>Criar Acesso</span>
+                      </button>
+                    </div>
+                  );
+                })}
                 {availableMilitares.length === 0 && (
                   <div className="p-8 text-center text-xs text-slate-400">
                     Todos os militares encontrados já possuem acesso cadastrado.
