@@ -64,7 +64,8 @@ export async function loginWithNumeroPm(
   senhaInput: string
 ): Promise<{ ok: boolean; error?: string; user?: UserProfile }> {
   const cleanPm = normalizeNumeroPm(numeroPmInput);
-  if (!cleanPm || !senhaInput) {
+  const cleanPass = senhaInput.trim();
+  if (!cleanPm || !cleanPass) {
     return { ok: false, error: 'Informe o Número de Polícia e a senha.' };
   }
 
@@ -79,10 +80,10 @@ export async function loginWithNumeroPm(
     return { ok: false, error: 'Este acesso está desativado. Procure o Administrador.' };
   }
 
-  const inputHash = await hashPassword(senhaInput);
+  const inputHash = await hashPassword(cleanPass);
   const expectedHash = found.password_hash || (await hashPassword(cleanPm));
 
-  if (inputHash !== expectedHash && senhaInput !== found.password_hash) {
+  if (inputHash !== expectedHash && cleanPass !== found.password_hash) {
     return { ok: false, error: 'Senha incorreta.' };
   }
 
@@ -94,14 +95,15 @@ export async function changeUserPassword(
   userId: string,
   newPassword: string
 ): Promise<{ ok: boolean; error?: string }> {
-  if (!newPassword || newPassword.length < 4) {
-    return { ok: false, error: 'A nova senha deve ter pelo menos 4 caracteres.' };
+  const cleanPass = newPassword.trim();
+  if (!cleanPass) {
+    return { ok: false, error: 'Informe a nova senha.' };
   }
   const users = [...storage.getUsers()];
   const idx = users.findIndex(u => u.id === userId);
   if (idx === -1) return { ok: false, error: 'Usuário não encontrado.' };
 
-  const newHash = await hashPassword(newPassword);
+  const newHash = await hashPassword(cleanPass);
   users[idx] = {
     ...users[idx],
     password_hash: newHash,

@@ -3,7 +3,7 @@
 import React, { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
-import { Shield, Lock, KeyRound, LogOut, AlertTriangle } from 'lucide-react';
+import { Shield, Lock, KeyRound, LogOut, AlertTriangle, Eye, EyeOff } from 'lucide-react';
 import { UserProfile, SystemModuleKey } from '@/lib/types';
 import { storage } from '@/lib/storage';
 import { isSupabaseConfigured } from '@/lib/supabase';
@@ -27,6 +27,8 @@ export const AuthGuard: React.FC<AuthGuardProps> = ({ requiredModule, children }
   // Primeiro acesso: troca de senha obrigatória
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
+  const [showNewPassword, setShowNewPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [pwError, setPwError] = useState<string | null>(null);
   const [pwSaving, setPwSaving] = useState(false);
 
@@ -54,11 +56,11 @@ export const AuthGuard: React.FC<AuthGuardProps> = ({ requiredModule, children }
   const handleFirstAccessPasswordChange = async (e: React.FormEvent) => {
     e.preventDefault();
     setPwError(null);
-    if (newPassword.length < 4) {
-      setPwError('A nova senha deve ter pelo menos 4 caracteres.');
+    if (!newPassword.trim()) {
+      setPwError('Informe a nova senha.');
       return;
     }
-    if (newPassword !== confirmPassword) {
+    if (newPassword.trim() !== confirmPassword.trim()) {
       setPwError('As senhas não conferem.');
       return;
     }
@@ -116,30 +118,48 @@ export const AuthGuard: React.FC<AuthGuardProps> = ({ requiredModule, children }
               <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
                 Nova Senha *
               </label>
-              <input
-                type="password"
-                required
-                minLength={4}
-                value={newPassword}
-                onChange={e => setNewPassword(e.target.value)}
-                placeholder="Mínimo 4 caracteres"
-                className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500"
-              />
+              <div className="relative">
+                <input
+                  type={showNewPassword ? 'text' : 'password'}
+                  required
+                  value={newPassword}
+                  onChange={e => setNewPassword(e.target.value)}
+                  placeholder="Digite sua nova senha"
+                  className="w-full pl-3.5 pr-10 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowNewPassword(p => !p)}
+                  title={showNewPassword ? 'Ocultar senha' : 'Mostrar senha'}
+                  className="absolute right-3 top-2.5 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 p-0.5"
+                >
+                  {showNewPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                </button>
+              </div>
             </div>
 
             <div>
               <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
                 Confirmar Nova Senha *
               </label>
-              <input
-                type="password"
-                required
-                minLength={4}
-                value={confirmPassword}
-                onChange={e => setConfirmPassword(e.target.value)}
-                placeholder="Repita a nova senha"
-                className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500"
-              />
+              <div className="relative">
+                <input
+                  type={showConfirmPassword ? 'text' : 'password'}
+                  required
+                  value={confirmPassword}
+                  onChange={e => setConfirmPassword(e.target.value)}
+                  placeholder="Repita a nova senha"
+                  className="w-full pl-3.5 pr-10 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowConfirmPassword(p => !p)}
+                  title={showConfirmPassword ? 'Ocultar senha' : 'Mostrar senha'}
+                  className="absolute right-3 top-2.5 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 p-0.5"
+                >
+                  {showConfirmPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                </button>
+              </div>
             </div>
 
             <div className="flex items-center justify-between pt-2">
